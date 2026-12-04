@@ -59,10 +59,11 @@ L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la mac
 | Approbation | **L'administrateur approuve** avant l'export | Circuit de validation |
 | Assets | Logo, intro/outro vidéo et charte graphique **existent déjà** | On commence par les importer dans la bibliothèque |
 | Chaînes | Une seule | Une seule bibliothèque |
+| Framework | **Django** | Admin Django pour le back-office, templates et HTMX pour l'interface |
 | Hébergement | Serveur / VPS | Accessible par navigateur depuis n'importe où |
 | Publication | **Export uniquement** | Pas d'API YouTube, donc pas de quota ni de connexion au compte |
 | Délai | **Quelques heures** entre le dépôt et l'export | Ordre des tâches optimisé, voir [section 10](#10-architecture-technique) |
-| IA | Transcription **en local avec un modèle léger** ; rédaction via une API | Gratuit et rapide, mais textes et sous-titres à relire davantage |
+| IA | Transcription **en local avec un modèle léger** ; rédaction via **OpenRouter** | Transcription gratuite ; choix libre du modèle de rédaction, changeable sans toucher au code |
 | Budget | **~20 à 50 €/mois validé** | Détail en [section 10](#estimation-du-budget-mensuel) |
 
 ---
@@ -272,19 +273,60 @@ déposée → en analyse → à valider → en rendu → à approuver → approu
 
 ## 10. Architecture technique
 
-**Choix retenu :** un petit serveur auto-hébergé (VPS) et une interface web.
+**Choix retenu :** un petit serveur auto-hébergé (VPS), **Django** pour l'application, **OpenRouter** pour l'IA de rédaction.
 
-### Pile technique envisagée
-- **Backend :** Python (FastAPI), l'écosystème audio et IA y est le meilleur.
-- **Moteur de rendu :** ffmpeg natif, piloté par des gabarits de commandes générés depuis les modèles.
-- **Alignement des sources :** corrélation des formes d'onde (numpy, scipy).
-- **Détection parole/musique :** inaSpeechSegmenter ou équivalent.
-- **Transcription locale, modèle léger :** faster-whisper avec une variante compacte ou distillée de Whisper (il en existe d'entraînées spécialement pour le français). On transcrit **une seule piste**, la piste maîtresse, et non les deux téléphones. Horodatage au mot pour les sous-titres des Shorts.
-- **Rédaction :** API d'un LLM pour les titres, les descriptions et le choix des extraits de Shorts. Seul du texte est envoyé, jamais l'audio.
-- **Sous-titres incrustés :** format ASS rendu par ffmpeg.
-- **File de tâches :** simple au départ (SQLite et un worker).
-- **Frontend :** application monopage légère (Svelte ou Vue). La frise de contrôle est le seul composant un peu riche.
-- **Déploiement :** `docker compose up`.
+### Django
+- **Version** : la dernière stable (6.x).
+- **Comptes et rôles** : l'authentification de Django, avec deux groupes (« Administrateur » et « Membre ») et une permission « approuver une vidéo ».
+- **Admin Django comme back-office** dès la V0 : bibliothèque d'assets, modèles, intervenants, prompts de l'IA, comptes. On gagne beaucoup de temps ; l'interface sur mesure est réservée au travail quotidien des membres.
+- **Base de données** : PostgreSQL.
+- **Fichiers** : stockage Django sur le disque du VPS (`MEDIA_ROOT`), avec purge automatique des fichiers intermédiaires après l'export.
+- **Interface : templates Django et HTMX** (avec un peu d'Alpine.js), sans application monopage. Les *template partials* de Django 6 s'accordent bien avec HTMX. Seule la **frise de contrôle** demande un vrai composant JavaScript : wavesurfer.js (formes d'onde, zones, lecture).
+- **Envoi des gros fichiers** : un culte de 3 h pèse de l'ordre de 100 à 200 Mo par téléphone en M4A, beaucoup plus en WAV. On les envoie **par morceaux, avec reprise** en cas de connexion instable.
+
+### Tâches longues : Celery et Redis
+Analyse, traitement audio, transcription et rendus durent de quelques minutes à plusieurs dizaines de minutes. Ils tournent hors des requêtes web, dans un **worker Celery**.
+- Django 6 fournit une API de tâches (`django.tasks`), mais **pas de worker** pour les exécuter. Celery reste le choix éprouvé pour des tâches longues et gourmandes en calcul.
+- **Files séparées** : une file « transcription » limitée à une tâche à la fois (elle occupe tout le processeur), une file « rendu », une file « analyse ».
+- Reprise sur erreur, limite de durée, **progression affichée** dans l'interface (rafraîchie par HTMX).
+
+### IA de rédaction : OpenRouter
+OpenRouter donne accès à de nombreux modèles (Claude, GPT, Gemini, Mistral, Llama…) avec **une seule clé** et une API compatible OpenAI.
+- **Modèle choisi par tâche** dans l'admin : par exemple un modèle économique pour les tags, un plus performant pour la description et le choix des Shorts. On peut en changer sans toucher au code.
+- **Modèles de secours** : si un modèle ne répond pas, OpenRouter bascule sur le suivant de la liste.
+- **Réponses structurées** (JSON) : titre, description, tags et extraits de Shorts (début, fin, raison du choix) arrivent sous une forme directement exploitable.
+- **Prompts modifiables** dans l'admin, avec le ton et les consignes de l'organisation.
+- **Suivi du coût** par vidéo et par mois, pour rester dans le budget.
+- **Confidentialité** : seul le texte de la transcription est envoyé, jamais l'audio. Les réglages d'OpenRouter permettent d'exclure les fournisseurs qui conservent ou réutilisent les données.
+- La clé est stockée dans une variable d'environnement du serveur, **jamais dans le dépôt**.
+- La **transcription reste locale** (faster-whisper) : OpenRouter ne sert qu'à la rédaction.
+
+### Traitement audio et vidéo
+- **Moteur de rendu** : ffmpeg natif, piloté par des gabarits de commandes générés depuis les modèles.
+- **Alignement des sources** : corrélation des formes d'onde (numpy, scipy).
+- **Détection parole/musique** : inaSpeechSegmenter ou équivalent.
+- **Transcription locale, modèle léger** : faster-whisper avec une variante compacte ou distillée de Whisper (il en existe d'entraînées spécialement pour le français). On transcrit **une seule piste**, la piste maîtresse, et non les deux téléphones. Horodatage au mot pour les sous-titres des Shorts.
+- **Sous-titres incrustés** : format ASS rendu par ffmpeg.
+
+### Organisation du code
+```
+kodesh/
+├── config/        réglages Django, configuration de Celery
+├── accounts/      utilisateurs et rôles
+├── library/       assets, modèles, intervenants
+├── productions/   lots, fichiers sources, vidéos, passages, trous, Shorts, statuts et approbation
+├── processing/    alignement, détection parole/musique, traitement audio, rendus ffmpeg
+└── ai/            transcription locale, client OpenRouter, prompts
+```
+
+### Déploiement : `docker compose`
+| Service | Rôle |
+|---------|------|
+| `web` | Django (Gunicorn) |
+| `worker` | Celery, avec ffmpeg et le modèle de transcription |
+| `postgres` | Base de données |
+| `redis` | File de tâches de Celery |
+| `nginx` | Fichiers statiques, envoi des gros fichiers, HTTPS |
 
 ### Tenir le délai de « quelques heures » pour un culte de 3 h
 Les tâches sont enchaînées de façon à ce que l'équipe n'attende jamais longtemps :
@@ -308,7 +350,7 @@ C'est **atteignable sur un VPS de 8 vCPU sans carte graphique**, à confirmer av
 | VPS 8 vCPU, 16 Go de RAM | ~15 à 35 €/mois | Selon l'hébergeur (offres européennes à bas prix) |
 | Stockage supplémentaire (~200 Go) | ~5 à 15 €/mois | 3 h d'audio de travail pèsent environ 3 Go par téléphone ; purge automatique après l'export |
 | Transcription | 0 € | En local |
-| Rédaction IA (titres, descriptions, Shorts) | quelques €/mois | Environ 40 000 mots de transcription par culte de 3 h, quelques dizaines de centimes au plus par culte |
+| Rédaction IA via OpenRouter (titres, descriptions, Shorts) | quelques €/mois | Environ 40 000 mots de transcription par culte de 3 h ; le coût dépend du modèle choisi, quelques dizaines de centimes au plus par culte avec un modèle courant |
 | **Total** | **~20 à 50 €/mois** | |
 
 ### Modèle de données (esquisse)
@@ -337,11 +379,11 @@ Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Dès que
 - [ ] la chaîne audio complète, en écoutant le résultat avant/après ;
 - [ ] la vitesse de la transcription avec un modèle léger sur un CPU de VPS.
 
-*En attendant les fichiers, on peut avancer sur la bibliothèque d'assets, les modèles, les comptes et le squelette de l'interface.*
+*En attendant les fichiers, on peut avancer sur le projet Django : bibliothèque d'assets, modèles, comptes et squelette de l'interface.*
 
 ### V0 : audios vers vidéos (le cœur)
 - [ ] Comptes, 2 rôles, approbation par l'administrateur
-- [ ] Bibliothèque d'assets (import du logo, de l'intro, de l'outro et de la charte existants) et modèles
+- [ ] Bibliothèque d'assets (import du logo, de l'intro, de l'outro et de la charte existants) et modèles, gérés dans l'admin Django
 - [ ] Dépôt multiple (M4A, MP3, WAV)
 - [ ] Alignement des deux téléphones, ordre, séparation par culte
 - [ ] Cartes « trou » : écouter, puis combler ou couper
@@ -355,7 +397,7 @@ Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Dès que
 
 ### V1 : IA et rushes
 - [ ] Transcription locale en français (modèle léger)
-- [ ] Titres, descriptions et tags rédigés par l'IA
+- [ ] Titres, descriptions et tags rédigés par l'IA via OpenRouter (modèle et prompts réglables dans l'admin)
 - [ ] Rushes 1080p : assemblage, intro, outro, logo, bandeaux
 
 ### V2 : Shorts
@@ -386,3 +428,4 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
   - les assets existent ; délai de **quelques heures** ; transcription locale avec un modèle léger ;
   - **estimation du budget** ajoutée.
 - **04/12/2026, session 3** : budget de ~20 à 50 €/mois validé ; Shorts : 3 à 5 extraits de 30 à 60 s par culte ; trous : **toujours demander**.
+- **04/12/2026, session 4** : choix techniques : **Django** (admin comme back-office, templates et HTMX, Celery et Redis pour les tâches longues) et **OpenRouter** pour l'IA de rédaction ; la transcription reste locale.
