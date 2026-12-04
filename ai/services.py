@@ -26,7 +26,7 @@ class AIServiceError(Exception):
 
 def is_ready(key):
     """L'IA peut-elle être appelée pour cette tâche (clé, modèle, tâche activée) ?"""
-    if not settings.OPENROUTER_API_KEY:
+    if not (settings.OPENROUTER_API_KEY or settings.OPENROUTER_SIMULATION):
         return False
     task = AITask.objects.filter(key=key, is_enabled=True).first()
     return bool(task and task.effective_model)

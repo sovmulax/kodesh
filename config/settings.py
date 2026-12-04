@@ -171,6 +171,11 @@ OPENROUTER_DEFAULT_MODEL = env("OPENROUTER_DEFAULT_MODEL", "")
 OPENROUTER_APP_URL = env("OPENROUTER_APP_URL", "")
 OPENROUTER_APP_NAME = env("OPENROUTER_APP_NAME", "Kodesh")
 OPENROUTER_TIMEOUT_SECONDS = float(env("OPENROUTER_TIMEOUT_SECONDS", "180"))
+# IA simulée (ai/simulation.py) : réponses tirées de la transcription, sans clé, sans réseau
+# et sans frais. Pour le développement et les démonstrations, jamais pour publier.
+OPENROUTER_SIMULATION = env_bool("OPENROUTER_SIMULATION", False)
+if OPENROUTER_SIMULATION and not OPENROUTER_DEFAULT_MODEL:
+    OPENROUTER_DEFAULT_MODEL = "simulation/redacteur"
 # Au-delà, la transcription envoyée à l'IA est tronquée (≈ 3 h de parole).
 AI_MAX_TRANSCRIPT_CHARS = int(env("AI_MAX_TRANSCRIPT_CHARS", "200000"))
 # Après la transcription d'un dépôt, l'IA propose d'elle-même thème, titre et description

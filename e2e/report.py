@@ -10,7 +10,7 @@ _sections = []
 
 def _mode():
     whisper = "faster-whisper (" + settings.WHISPER_MODEL + ")" if os.environ.get("KODESH_E2E_WHISPER") == "1" else "simulée"
-    ai = "OpenRouter (" + settings.OPENROUTER_DEFAULT_MODEL + ")" if os.environ.get("KODESH_E2E_OPENROUTER") == "1" else "simulée (faux serveur OpenRouter)"
+    ai = "OpenRouter (" + settings.OPENROUTER_DEFAULT_MODEL + ")" if os.environ.get("KODESH_E2E_OPENROUTER") == "1" else "simulée (faux serveur OpenRouter et ai.simulation)"
     return f"Transcription : {whisper} · IA : {ai}"
 
 
@@ -57,6 +57,14 @@ def record(title, batch, video, ai_requests):
         "> " + (video.description or "—").replace("\n", "\n> "),
         "",
     ]
+    shorts = list(video.shorts.order_by("start"))
+    if shorts:
+        lines += ["**Shorts proposés**", ""]
+        lines += [
+            f"- {short.start:.0f}–{short.end:.0f} s · « {short.title} » ({short.get_status_display().lower()}) : {short.reason}"
+            for short in shorts
+        ]
+        lines.append("")
     if ai_requests:
         prompt = "\n".join(m["content"] for m in ai_requests[0]["messages"] if m["role"] == "user")
         head = prompt.split("Transcription :")[0].strip()

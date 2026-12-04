@@ -31,11 +31,12 @@ from django.urls import reverse
 from accounts import roles
 from accounts.models import User
 from ai.models import AIUsage
+from ai.tasks import transcribe_video
 from ai.themes import fold
 from config.celery import app as celery_app
 from library.models import Asset, ProductionTemplate, Speaker
 from productions import workflow
-from productions.models import Batch, Video, VideoEvent
+from productions.models import Batch, Short, Video, VideoEvent
 
 from . import audio, fakes, report
 
@@ -259,6 +260,30 @@ class BoutEnBoutTests(TestCase):
         self.assertContains(page, "De quoi parle cette vidéo")
         self.assertContains(page, "Matthieu 18:21-35")
 
+        # 3 bis. Shorts. La piste maîtresse viendra de l'alignement des téléphones (étape 0) ;
+        # en attendant, c'est le message vocal du pupitre, qui contient toute la prédication.
+        with sources["PTT-20261206-WA0007.opus"].file.open("rb") as fh:
+            video.master_audio.save("piste-maitresse.opus", File(fh), save=False)
+        video.save(update_fields=["master_audio"])
+        transcribe_video(video.pk)
+        video.refresh_from_db()
+        self.assertTrue(video.transcript_segments)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("productions:video_ai", args=[video.pk, "shorts"]))
+        shorts = list(video.shorts.order_by("start"))
+        template = self.culte_template
+        self.assertTrue(template.shorts_count_min <= len(shorts) <= template.shorts_count_max, len(shorts))
+        for short, following in zip(shorts, shorts[1:] + [None]):
+            self.assertTrue(template.shorts_duration_min * 0.8 <= short.duration <= template.shorts_duration_max)
+            self.assertTrue(short.title and short.subtitle_text, short)
+            if following:
+                self.assertLessEqual(short.end, following.start, "les extraits ne se chevauchent pas")
+        self.assertTrue(any("pardon" in fold(s.subtitle_text) for s in shorts), "au moins un extrait parle du pardon")
+        self.assertEqual(AIUsage.objects.filter(video=video, task_key="shorts").count(), 1)
+        self.client.post(reverse("productions:short_update", args=[shorts[0].pk]), {"status": Short.Status.ACCEPTED})
+        shorts[0].refresh_from_db()
+        self.assertEqual(shorts[0].status, Short.Status.ACCEPTED)
+
         # 4. Relecture par le membre, rendu (simulé), renvoi, correction, approbation
         description = video.description.replace(FOOTER, "Culte présidé par sœur Esther.\n\n" + FOOTER)
         response = self.client.post(
@@ -303,7 +328,7 @@ class BoutEnBoutTests(TestCase):
         self.assertEqual(video.status, Video.Status.PUBLISHED)
         self.assertEqual(
             list(video.events.order_by("created_at", "pk").values_list("action", flat=True)),
-            ["transcribed", "created", "ai_generated", "edited", "render_started", "render_finished", "sent_back",
+            ["transcribed", "created", "ai_generated", "ai_generated", "edited", "render_started", "render_finished", "sent_back",
              "edited", "submitted", "approved", "published"],
         )
         report.record("Culte du dimanche 6 décembre", batch, video, self.ai_requests())

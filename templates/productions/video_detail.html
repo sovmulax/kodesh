@@ -106,6 +106,7 @@
       <form method="post" action="{% url 'productions:video_ai' video.pk 'metadata' %}" class="inline">
         {% csrf_token %}<button type="submit" class="secondary">Proposer titre, description et tags avec l'IA</button>
       </form>
+      {% if ai_simulated %}<p class="small muted">IA simulée : les propositions sont tirées de la transcription, sans modèle de langue. À ne pas publier telles quelles.</p>{% endif %}
       {% elif can_edit %}
       <p class="muted small">L'IA pourra proposer titre, description et tags une fois la transcription faite.</p>
       {% endif %}

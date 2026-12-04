@@ -3,20 +3,22 @@
 - `transcribe` : moteur de transcription simulé (réglage TRANSCRIPTION_BACKEND). Il
   reconnaît un fichier du scénario à son empreinte et renvoie ce qu'une transcription
   automatique en rend, phrase par phrase, avec des horodatages réels.
-- `FakeOpenRouter` : un faux OpenRouter servi en HTTP local. Le vrai client
-  (`ai.openrouter`) lui envoie ses requêtes ; il vérifie leur forme comme le ferait
-  l'API (schéma de réponse, fournisseurs sans conservation des données), les garde pour
-  que le test les inspecte, et rejoue la réponse prévue par le scénario.
+- `FakeOpenRouter` : un faux OpenRouter servi en HTTP local, pour que le vrai client
+  (`ai.openrouter`) passe par le réseau comme en production. Il garde les requêtes pour
+  que le test les inspecte, vérifie l'engagement de Kodesh (fournisseurs sans conservation
+  des données), rejoue pour les métadonnées du scénario la réponse qu'un bon modèle
+  donnerait, et laisse l'OpenRouter simulé de l'application (ai.simulation) répondre au
+  reste, Shorts compris.
 
-Lancement autonome, pour essayer l'application à la main :
-    python -m e2e.fakes --port 8799
-puis OPENROUTER_BASE_URL=http://127.0.0.1:8799/api/v1 et OPENROUTER_API_KEY=cle-de-test.
+Pour cliquer dans l'application sans clé, pas besoin de ce serveur : OPENROUTER_SIMULATION=1.
 """
 import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from ai import simulation
 
 from . import scenario
 
@@ -75,10 +77,9 @@ class FakeOpenRouter:
                 pass
 
             def do_POST(self):
-                length = int(self.headers.get("Content-Length") or 0)
-                payload = json.loads(self.rfile.read(length) or b"{}")
-                status, body = fake.answer(self.path, dict(self.headers), payload)
-                data = json.dumps(body).encode()
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                status, answer = fake.answer(self.path, self.headers, body)
+                data = json.dumps(answer).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -100,45 +101,18 @@ class FakeOpenRouter:
         self.server.shutdown()
         self.server.server_close()
 
-    def answer(self, path, headers, payload):
-        self.requests.append({"path": path, "headers": headers, "payload": payload})
-        if path != "/api/v1/chat/completions":
-            return 404, {"error": {"code": 404, "message": "Not found"}}
-        if not headers.get("Authorization", "").startswith("Bearer "):
-            return 401, {"error": {"code": 401, "message": "No auth credentials found"}}
-        fmt = payload.get("response_format") or {}
-        if fmt.get("type") != "json_schema" or not fmt.get("json_schema", {}).get("strict"):
-            return 400, {"error": {"code": 400, "message": "response_format json_schema attendu"}}
+    def answer(self, path, headers, body):
+        payload = json.loads(body or b"{}")
+        self.requests.append({"path": path, "headers": dict(headers), "payload": payload})
         if (payload.get("provider") or {}).get("data_collection") != "deny":
-            return 400, {"error": {"code": 400, "message": "data_collection=deny attendu"}}
-        prompt = "\n".join(m.get("content", "") for m in payload.get("messages", []) if m.get("role") == "user")
+            return 400, {"error": {"code": 400, "message": "Kodesh doit demander data_collection=deny"}}
+        return simulation.respond("POST", path, headers, body, write=self._scripted)
+
+    @staticmethod
+    def _scripted(payload):
+        """Réponse écrite à la main pour les métadonnées du scénario, sinon None (rédacteur simulé)."""
+        if payload["response_format"]["json_schema"].get("name") != "metadonnees_video":
+            return None
+        prompt = "\n".join(m.get("content", "") for m in payload["messages"] if m.get("role") == "user")
         key = scenario.answer_key(prompt)
-        schema_name = fmt["json_schema"].get("name")
-        if key is None or schema_name != "metadonnees_video":
-            return 400, {"error": {"code": 400, "message": "Requête imprévue par le scénario"}}
-        answer = scenario.AI_ANSWERS[key]
-        required = set(fmt["json_schema"]["schema"].get("required", []))
-        if not required <= set(answer):
-            return 400, {"error": {"code": 400, "message": f"Champs manquants : {required - set(answer)}"}}
-        return 200, {
-            "id": f"gen-simulee-{len(self.requests)}",
-            "model": payload.get("model"),
-            "choices": [{"message": {"role": "assistant", "content": json.dumps(answer, ensure_ascii=False)}}],
-            "usage": {"prompt_tokens": len(prompt) // 4, "completion_tokens": 350, "cost": 0.0021},
-        }
-
-
-if __name__ == "__main__":
-    import argparse
-    import time
-
-    parser = argparse.ArgumentParser(description="Faux OpenRouter pour essayer Kodesh sans clé.")
-    parser.add_argument("--port", type=int, default=8799)
-    port = parser.parse_args().port
-    fake = FakeOpenRouter(port).start()
-    print(f"Faux OpenRouter : {fake.base_url}", flush=True)
-    try:
-        while True:
-            time.sleep(3600)
-    except KeyboardInterrupt:
-        fake.stop()
+        return scenario.AI_ANSWERS[key] if key else None

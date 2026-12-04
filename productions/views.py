@@ -101,6 +101,7 @@ def _video_context(request, video, **extra):
         "pending_gaps": video.pending_gaps().count(),
         "send_back_form": SendBackForm(),
         "publish_form": PublishForm(),
+        "ai_simulated": settings.OPENROUTER_SIMULATION,
     }
     context.update(extra)
     return context

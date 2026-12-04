@@ -38,6 +38,7 @@ Un troisième test coupe l'IA : le thème annoncé suffit à remplir la fiche, l
 - Pour chaque fichier : thème annoncé, références, mots-clés, part de parole, doublon, fichier écarté.
 - Pour chaque vidéo : thème, références, orateur, date du culte, transcription assemblée dans l'ordre.
 - La requête envoyée à l'IA : indices « à vérifier », réponse au format JSON imposé, fournisseurs sans conservation des données.
+- Les Shorts : nombre et durées demandés par le modèle, extraits qui ne se chevauchent pas, sous-titres, un extrait retenu.
 - Le circuit : rendu (simulé avec ffmpeg), renvoi pour corrections, approbation, téléchargement, publication, historique complet.
 
 Les vérifications portent sur le sens (un mot de la famille de « pardon », une référence qui couvre Matthieu 18:21) plutôt que sur un texte exact : elles restent valables avec les vrais services.
@@ -47,7 +48,7 @@ Les vérifications portent sur le sens (un mot de la famille de « pardon », un
 Par défaut, deux services sont remplacés (`fakes.py`) :
 
 - **Whisper** : la transcription simulée reconnaît un fichier du scénario à son empreinte et rend ce qui y est « entendu », avec les instants de chaque phrase.
-- **OpenRouter** : un faux serveur HTTP local reçoit les vraies requêtes du client, vérifie leur forme comme l'API et rejoue une réponse type.
+- **OpenRouter** : un faux serveur HTTP local reçoit les vraies requêtes du client et vérifie que Kodesh demande des fournisseurs sans conservation des données. Pour les métadonnées des deux dépôts du scénario, il rejoue la réponse qu'un bon modèle donnerait (`scenario.AI_ANSWERS`) ; le reste, Shorts compris, est écrit par l'OpenRouter simulé de l'application (`ai/simulation.py`).
 
 Pour les vrais services, les mêmes vérifications s'appliquent :
 
@@ -60,16 +61,10 @@ KODESH_E2E_WHISPER=1 KODESH_E2E_OPENROUTER=1 DJANGO_DEBUG=1 .venv/bin/python man
 
 ## Essayer à la main
 
-Le faux OpenRouter peut tourner seul, pour cliquer dans l'application sans clé :
+Lancez le serveur avec l'IA simulée et la transcription simulée (le manifeste est dans le dossier de `e2e/.cache/` créé par le test) :
 
 ```bash
-.venv/bin/python -m e2e.fakes --port 8799
-```
-
-Puis, dans un autre terminal, lancez le serveur avec la transcription simulée (le manifeste est dans le dossier de `e2e/.cache/` créé par le test) :
-
-```bash
-DJANGO_DEBUG=1 CELERY_TASK_ALWAYS_EAGER=1 TRANSCRIPTION_BACKEND=e2e.fakes.transcribe KODESH_E2E_MANIFEST=e2e/.cache/<dossier>/manifest.json OPENROUTER_API_KEY=cle-de-test OPENROUTER_BASE_URL=http://127.0.0.1:8799/api/v1 OPENROUTER_DEFAULT_MODEL=simulation/redacteur .venv/bin/python manage.py runserver
+DJANGO_DEBUG=1 CELERY_TASK_ALWAYS_EAGER=1 OPENROUTER_SIMULATION=1 TRANSCRIPTION_BACKEND=e2e.fakes.transcribe KODESH_E2E_MANIFEST=e2e/.cache/<dossier>/manifest.json .venv/bin/python manage.py runserver
 ```
 
 Déposez les fichiers du culte avec le modèle « Culte du dimanche ». Pour que l'orateur soit reconnu, ajoutez à la bibliothèque les intervenants Samuel Kouadio (Pasteur) et Paul Mensah (Diacre).

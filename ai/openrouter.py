@@ -99,8 +99,15 @@ def get_client(**overrides):
         "app_name": settings.OPENROUTER_APP_NAME,
         "timeout": settings.OPENROUTER_TIMEOUT_SECONDS,
     }
+    api_key = settings.OPENROUTER_API_KEY
+    if settings.OPENROUTER_SIMULATION:
+        from . import simulation
+
+        # Rien ne sort du processus, et la vraie clé éventuelle n'est pas utilisée.
+        options["transport"] = simulation.transport()
+        api_key = "simulation"
     options.update(overrides)
-    return OpenRouterClient(settings.OPENROUTER_API_KEY, **options)
+    return OpenRouterClient(api_key, **options)
 
 
 def _json_or_none(response):
