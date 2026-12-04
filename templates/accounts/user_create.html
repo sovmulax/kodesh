@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Nouvel utilisateur{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Nouvel utilisateur</h1>
+    <a class="small" href="{% url 'accounts:user_list' %}">← Tous les utilisateurs</a>
+  </div>
+</div>
+
+<section class="card form-card">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "includes/form_fields.html" %}
+    <p class="muted small">Transmettez à la personne son identifiant et ce mot de passe provisoire : elle pourra le changer dans « Mon mot de passe ».</p>
+    <div class="actions">
+      <button type="submit">Créer le compte</button>
+      <a class="button secondary" href="{% url 'accounts:user_list' %}">Annuler</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

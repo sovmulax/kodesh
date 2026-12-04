@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ account.get_full_name|default:account.username }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ account.get_full_name|default:account.username }}{% if is_self %} <span class="muted small">(vous)</span>{% endif %}</h1>
+    <a class="small" href="{% url 'accounts:user_list' %}">← Tous les utilisateurs</a>
+  </div>
+  <div>
+    {% with role=account.role_label %}
+    <span class="badge large {% if role == 'Administrateur' %}badge-role-admin{% elif role == 'Membre' %}badge-role-member{% else %}badge-role-none{% endif %}">{{ role }}</span>
+    {% endwith %}
+    {% if not account.is_active %}<span class="badge large badge-inactive">Désactivé</span>{% endif %}
+  </div>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <h2>Identité et rôle</h2>
+    <form method="post" action="{% url 'accounts:user_update' account.pk %}" novalidate>
+      {% csrf_token %}
+      {% include "includes/form_fields.html" with form=form %}
+      <div class="actions">
+        <button type="submit">Enregistrer</button>
+        <a class="button secondary" href="{% url 'accounts:user_list' %}">Annuler</a>
+      </div>
+    </form>
+  </section>
+
+  <aside class="stack">
+    <section class="card">
+      <h2>Mot de passe</h2>
+      {% if is_self %}
+        <p class="small">Changez votre propre mot de passe depuis <a href="{% url 'accounts:password_change' %}">Mon mot de passe</a>.</p>
+      {% else %}
+        <p class="small muted">En cas d'oubli : choisissez un nouveau mot de passe et transmettez-le. Ses sessions ouvertes seront fermées.</p>
+        <form method="post" action="{% url 'accounts:user_set_password' account.pk %}" novalidate>
+          {% csrf_token %}
+          {% include "includes/form_fields.html" with form=password_form %}
+          <button type="submit" class="secondary">Remplacer le mot de passe</button>
+        </form>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Compte</h2>
+      <ul class="list small">
+        <li>Créé le {{ account.date_joined|date:"j F Y" }}</li>
+        <li>Dernière connexion : {{ account.last_login|date:"j F Y, H:i"|default:"jamais" }}</li>
+        {% if account.is_superuser %}<li>Superutilisateur : tous les droits, y compris dans l'admin Django.</li>{% endif %}
+      </ul>
+    </section>
+  </aside>
+</div>
+{% endblock %}

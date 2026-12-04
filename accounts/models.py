@@ -10,14 +10,14 @@ class User(AbstractUser):
         verbose_name = "utilisateur"
         verbose_name_plural = "utilisateurs"
 
+    # Ces propriétés lisent user.groups.all() : un prefetch_related("groups")
+    # leur évite une requête par utilisateur dans les listes.
     @property
     def is_administrateur(self):
-        return self.is_superuser or self.groups.filter(name=roles.ADMIN).exists()
+        return self.is_superuser or roles.role_of(self) == roles.ADMIN
 
     @property
     def role_label(self):
-        if self.is_administrateur:
+        if self.is_superuser:
             return roles.ADMIN
-        if self.groups.filter(name=roles.MEMBER).exists():
-            return roles.MEMBER
-        return "Sans rôle"
+        return roles.role_of(self) or "Sans rôle"

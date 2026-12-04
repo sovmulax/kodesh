@@ -1,6 +1,7 @@
 /* L'administration Django aux couleurs de Kodesh (palette : tokens.css).
    Chargée après les feuilles de style de l'admin, elle redéfinit leurs variables
-   puis ajuste les quelques éléments qui ne passent pas par une variable. */
+   puis ajuste les quelques éléments qui ne passent pas par une variable.
+   Les icônes de l'admin sont recolorées à part : voir library/admin_theme.py. */
 
 :root,
 html[data-theme="light"],
@@ -295,6 +296,18 @@ select:focus {
 .object-tools a.addlink:link,
 .object-tools a.addlink:visited {
   padding-right: 1.9rem;
+}
+
+/* Calendrier des champs de date : en-tête bleu, texte et flèches blancs
+   (les flèches viennent de static/admin/img/calendar-icons.svg). */
+.calendar caption,
+.calendarbox h2 {
+  color: #fff;
+}
+
+.calendarbox,
+.clockbox {
+  border-radius: var(--k-radius-sm);
 }
 
 ul.messagelist li {

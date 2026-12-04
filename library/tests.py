@@ -1,4 +1,5 @@
 import datetime
+import re
 
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
@@ -45,3 +46,27 @@ class ModelValidationTests(TestCase):
         with self.assertRaises(ValidationError):
             ProductionTemplate(name="T", shorts_count_min=6, shorts_count_max=5).full_clean()
         ProductionTemplate(name="T").full_clean()
+
+
+class AdminIconsTests(SimpleTestCase):
+    """Les icônes recolorées de static/admin/img/ doivent suivre Django et la palette."""
+
+    def test_icons_are_up_to_date(self):
+        from .admin_theme import OUTPUT_DIR, build_icons
+
+        for filename, svg in build_icons().items():
+            with self.subTest(filename):
+                self.assertEqual(
+                    (OUTPUT_DIR / filename).read_text(encoding="utf-8"),
+                    svg,
+                    "Icônes à régénérer : python manage.py recolor_admin_icons",
+                )
+
+    def test_icons_use_the_palette(self):
+        from .admin_theme import build_icons, palette
+
+        colors = set(palette().values()) | {"#ffffff"}
+        for filename, svg in build_icons().items():
+            with self.subTest(filename):
+                used = {color.lower() for color in re.findall(r"#[0-9a-fA-F]{6}\b", svg)}
+                self.assertLessEqual(used, colors)

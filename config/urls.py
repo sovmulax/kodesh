@@ -13,5 +13,6 @@ urlpatterns = [
     path("connexion/", auth_views.LoginView.as_view(), name="login"),
     path("deconnexion/", auth_views.LogoutView.as_view(), name="logout"),
     path("media/<path:path>", protected_media, name="protected_media"),
+    path("", include("accounts.urls")),
     path("", include("productions.urls")),
 ]

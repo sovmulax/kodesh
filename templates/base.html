@@ -15,11 +15,13 @@
     <nav>
       <a href="{% url 'productions:dashboard' %}">Tableau de bord</a>
       {% if perms.productions.add_batch %}<a href="{% url 'productions:batch_create' %}">Nouveau dépôt</a>{% endif %}
+      {% if perms.accounts.view_user %}<a href="{% url 'accounts:user_list' %}">Utilisateurs</a>{% endif %}
       {% if user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
     </nav>
     <form class="logout" method="post" action="{% url 'logout' %}">
       {% csrf_token %}
       <span class="muted">{{ user.get_full_name|default:user.username }} · {{ user.role_label }}</span>
+      <a href="{% url 'accounts:password_change' %}">Mon mot de passe</a>
       <button type="submit" class="link">Déconnexion</button>
     </form>
     {% endif %}

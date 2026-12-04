@@ -12,6 +12,11 @@ from django.apps import apps as global_apps
 ADMIN = "Administrateur"
 MEMBER = "Membre"
 
+ROLE_CHOICES = [
+    (MEMBER, "Membre : dépose les audios, valide les montages, rédige titres, descriptions et Shorts."),
+    (ADMIN, "Administrateur : en plus, approuve les vidéos et gère les comptes, la bibliothèque et l'IA."),
+]
+
 # (app_label, codename) — "*" = toutes les permissions du modèle ou de l'app.
 ADMIN_PERMISSIONS = [
     ("accounts", "*"),
@@ -67,3 +72,32 @@ def ensure_roles_after_migrate(sender, apps=global_apps, **kwargs):
     except LookupError:
         return
     ensure_roles(apps)
+
+
+def role_of(user):
+    """Le rôle porté par les groupes de l'utilisateur (None s'il n'en a aucun)."""
+    names = {group.name for group in user.groups.all()}
+    if ADMIN in names:
+        return ADMIN
+    if MEMBER in names:
+        return MEMBER
+    return None
+
+
+def set_role(user, role):
+    """Place l'utilisateur dans le groupe du rôle et le retire de l'autre.
+
+    Ses autres groupes éventuels ne bougent pas ; le statut « équipe » suit
+    (voir `accounts.signals`).
+    """
+    Group = global_apps.get_model("auth", "Group")
+    groups = Group.objects.filter(name__in=[ADMIN, MEMBER])
+    user.groups.remove(*groups.exclude(name=role))
+    user.groups.add(groups.get(name=role))
+
+
+def active_administrators():
+    from django.db.models import Q
+
+    User = global_apps.get_model("accounts", "User")
+    return User.objects.filter(is_active=True).filter(Q(is_superuser=True) | Q(groups__name=ADMIN)).distinct()
