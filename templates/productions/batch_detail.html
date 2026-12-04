@@ -8,46 +8,67 @@
 </div>
 
 {% partialdef status inline %}
-<section id="batch-status" class="card"
-  {% if batch.status == "uploaded" or batch.status == "analyzing" %}hx-get="{% url 'productions:batch_detail' batch.pk %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+<div id="batch-live"
+  {% if batch.status == "uploaded" or batch.status == "analyzing" or batch.status == "transcribing" %}hx-get="{% url 'productions:batch_detail' batch.pk %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+<section id="batch-status" class="card">
   <h2>Analyse <span class="badge badge-{{ batch.status }}">{{ batch.get_status_display }}</span></h2>
   {% if batch.status == "uploaded" or batch.status == "analyzing" %}
     <p class="muted">Lecture des fichiers en cours… cette page se met à jour toute seule.</p>
+  {% elif batch.status == "transcribing" %}
+    <p class="muted">Transcription des fichiers et recherche du thème… cette page se met à jour toute seule.</p>
   {% elif batch.status == "error" %}
     <pre class="error">{{ batch.error_message }}</pre>
   {% else %}
     <ul class="list">
       {% for video in videos %}
       <li><a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
-        <span class="badge badge-{{ video.status }}">{{ video.get_status_display }}</span></li>
+        <span class="badge badge-{{ video.status }}">{{ video.get_status_display }}</span>
+        {% if video.theme %}<div class="small muted">Thème : {{ video.theme }}</div>{% endif %}</li>
       {% endfor %}
     </ul>
   {% endif %}
 </section>
-{% endpartialdef %}
 
 <section class="card">
-  <h2>Fichiers déposés</h2>
-  <table>
-    <thead><tr><th>Fichier</th><th>Durée</th><th>Format</th><th>Indice tiré du nom</th><th>Appareil</th></tr></thead>
-    <tbody>
-    {% for source in sources %}
-      <tr>
-        <td>{{ source.original_name }}{% if source.duplicate_of %} <span class="badge badge-error">doublon</span>{% endif %}</td>
-        <td>{{ source.duration_seconds|duration }}</td>
-        <td class="muted small">{{ source.codec|default:"—" }}{% if source.sample_rate %} · {{ source.sample_rate }} Hz{% endif %}{% if source.channels == 1 %} · mono{% elif source.channels == 2 %} · stéréo{% elif source.channels %} · {{ source.channels }} canaux{% endif %}</td>
-        <td class="small">
-          {% if source.name_recorded_at %}début {{ source.name_recorded_at|date:"j/m/Y H:i:s" }}
-          {% elif source.name_received_on %}reçu le {{ source.name_received_on|date:"j/m/Y" }} (WhatsApp n° {{ source.name_sequence }})
-          {% elif source.name_sequence %}n° {{ source.name_sequence }}
-          {% elif source.name_pattern %}aucun (renommé à la main)
-          {% else %}—{% endif %}
-        </td>
-        <td>{{ source.get_device_display }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  <h2>Fichiers déposés <span class="count">{{ sources|length }}</span></h2>
+  {% for source in sources %}
+  <article class="source{% if source.theme_hints.ecarte or source.theme_hints.hors_sujet %} source-flagged{% endif %}">
+    <header>
+      <strong>{{ source.original_name }}</strong>
+      {% if source.duplicate_of %}<span class="badge badge-error">doublon</span>{% endif %}
+      <span class="muted small">{{ source.duration_seconds|duration }}
+        · {{ source.codec|default:"—" }}{% if source.sample_rate %} · {{ source.sample_rate }} Hz{% endif %}{% if source.channels == 1 %} · mono{% elif source.channels == 2 %} · stéréo{% elif source.channels %} · {{ source.channels }} canaux{% endif %}
+        ·
+        {% if source.name_recorded_at %}début {{ source.name_recorded_at|date:"j/m/Y H:i:s" }}
+        {% elif source.name_received_on %}reçu le {{ source.name_received_on|date:"j/m/Y" }} (WhatsApp n° {{ source.name_sequence }})
+        {% elif source.name_sequence %}n° {{ source.name_sequence }}{% if source.tag_creation_time %}, enregistré le {{ source.tag_creation_time|date:"j/m/Y H:i" }}{% endif %}
+        {% elif source.name_pattern %}nom sans indice{% if source.tag_creation_time %}, enregistré le {{ source.tag_creation_time|date:"j/m/Y H:i" }}{% endif %}
+        {% endif %}
+      </span>
+    </header>
+    {% if source.duplicate_of %}
+      <p class="small muted">Même contenu que « {{ source.duplicate_of }} » : pas transcrit une seconde fois.</p>
+    {% elif source.transcription_error %}
+      <p class="small error">Transcription impossible : {{ source.transcription_error|truncatechars:240 }}</p>
+    {% elif not source.transcribed_at %}
+      <p class="small muted">{% if batch.status == "transcribing" %}Transcription en cours…{% else %}Pas encore transcrit.{% endif %}</p>
+    {% else %}
+      {% if source.theme_hints.ecarte %}<p class="flag small">{{ source.theme_hints.ecarte }}</p>{% endif %}
+      {% if source.theme_hints.hors_sujet %}<p class="flag small">{{ source.theme_hints.hors_sujet }}</p>{% endif %}
+      {% with hints=source.hints share=source.speech_share %}
+      <dl class="hints small">
+        {% if hints.announced_theme %}<dt>Thème annoncé</dt><dd>« {{ hints.announced_theme }} »</dd>{% endif %}
+        {% if hints.references %}<dt>Références</dt><dd>{{ hints.reference_list|join:", " }}</dd>{% endif %}
+        <dt>Mots-clés</dt><dd>{{ hints.keywords|join:", "|default:"—" }}</dd>
+        <dt>Parole</dt><dd>{{ hints.word_count }} mot{{ hints.word_count|pluralize }}{% if share is not None %} · {{ share|percent }} % du fichier{% if share < 0.5 %} : surtout de la musique ou du silence{% endif %}{% endif %}</dd>
+      </dl>
+      {% endwith %}
+      {% if source.transcript %}<details><summary class="small">Transcription</summary><div class="transcript small">{{ source.transcript }}</div></details>{% endif %}
+    {% endif %}
+  </article>
+  {% endfor %}
   <p class="muted small">L'alignement des deux téléphones (ordre exact, trous, meilleure source) arrivera avec l'étape 0, dès que des enregistrements réels seront disponibles.</p>
 </section>
+</div>
+{% endpartialdef %}
 {% endblock %}

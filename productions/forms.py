@@ -41,7 +41,10 @@ class BatchUploadForm(forms.Form):
 class VideoInfoForm(forms.ModelForm):
     class Meta:
         model = Video
-        fields = ["speaker", "event_date", "subject", "title", "description", "tags", "trim_start", "trim_end"]
+        fields = [
+            "speaker", "event_date", "theme", "bible_references", "subject", "title", "description", "tags",
+            "trim_start", "trim_end",
+        ]
         widgets = {
             "event_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "description": forms.Textarea(attrs={"rows": 8, "maxlength": YOUTUBE_DESCRIPTION_MAX}),

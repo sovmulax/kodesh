@@ -68,6 +68,29 @@
 <div class="grid">
   <div class="stack">
     <section class="card">
+      <h2>De quoi parle cette vidéo</h2>
+      {% with hints=video.hints %}
+      {% if video.status == "analyzing" %}
+        <p class="muted">Transcription des fichiers et recherche du thème en cours…</p>
+      {% elif not video.transcript %}
+        <p class="muted">Pas de transcription : le thème n'a pas pu être retrouvé automatiquement.</p>
+      {% endif %}
+      {% if video.transcript or video.theme %}
+      <dl class="hints">
+        <dt>Thème</dt><dd>{% if video.theme %}<strong>{{ video.theme }}</strong>{% else %}<span class="muted">non trouvé</span>{% endif %}</dd>
+        {% if hints.announced_theme and hints.announced_theme != video.theme %}<dt>Annoncé par l'orateur</dt><dd>« {{ hints.announced_theme }} »</dd>{% endif %}
+        <dt>Références bibliques</dt><dd>{{ video.bible_references|default:"—" }}</dd>
+        {% if hints.keywords %}<dt>Mots qui reviennent</dt><dd>{{ hints.keywords|join:", " }}</dd>{% endif %}
+      </dl>
+      <p class="muted small">Retrouvés dans la transcription des fichiers retenus{% if video.ai_usages.exists %}, puis précisés par l'IA{% endif %}. Corrigez-les dans « Informations YouTube » si besoin.</p>
+      {% endif %}
+      {% if video.transcript %}
+      <details><summary class="small">Transcription ({{ hints.word_count }} mots)</summary><div class="transcript small">{{ video.transcript }}</div></details>
+      {% endif %}
+      {% endwith %}
+    </section>
+
+    <section class="card">
       <h2>1. Ordre et trous</h2>
       {% for gap in gaps %}
         {% partial gap %}

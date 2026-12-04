@@ -1,0 +1,106 @@
+import datetime
+import shutil
+import tempfile
+
+from django.core.files.base import ContentFile
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from library.models import Speaker
+from productions.models import Batch, SourceFile, Video
+from productions.tests import factories
+
+from . import listening
+from .tasks import transcribe_batch
+
+TRANSCRIPTS = {
+    "salle.m4a": "J'invite le pasteur Samuel Kouadio. Le thème de ce matin est : la grâce qui relève. "
+    "Lisons Romains 5, verset 20. La grâce, encore la grâce, toujours la grâce.",
+    "chorale.opus": "Bonsoir les choristes, la répétition de samedi est avancée, apportez vos partitions.",
+}
+
+
+def fake_backend(path):
+    for name, text in TRANSCRIPTS.items():
+        if name.split(".")[0] in path:
+            return text, [{"start": 0.0, "end": 10.0, "text": text}]
+    raise RuntimeError("moteur de transcription indisponible")
+
+
+@override_settings(TRANSCRIPTION_BACKEND="ai.test_listening.fake_backend", OPENROUTER_API_KEY="")
+class ListeningTests(TestCase):
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.pastor = Speaker.objects.create(name="Samuel Kouadio", role="Pasteur")
+        user = factories.member()
+        self.batch = Batch.objects.create(template=factories.template(), created_by=user, status=Batch.Status.TRANSCRIBING)
+        self.video = Video.objects.create(
+            batch=self.batch, template=self.batch.template, created_by=user, event_date=datetime.date(2026, 12, 6)
+        )
+
+    def add(self, name, **fields):
+        source = SourceFile(batch=self.batch, original_name=name, duration_seconds=12, **fields)
+        source.file.save(name, ContentFile(b"audio"), save=False)
+        source.save()
+        return source
+
+    def test_listening_finds_theme_references_and_speaker(self):
+        self.add("salle.m4a", name_recorded_at=timezone.make_aware(datetime.datetime(2026, 12, 6, 10, 0)))
+        chorale = self.add("chorale.opus", name_received_on=datetime.date(2026, 12, 5))
+        transcribe_batch(self.batch.pk)
+
+        self.batch.refresh_from_db()
+        self.video.refresh_from_db()
+        chorale.refresh_from_db()
+        self.assertEqual(self.batch.status, Batch.Status.ANALYZED)
+        self.assertEqual(self.video.status, Video.Status.TO_VALIDATE)
+        self.assertEqual(self.video.theme, "La grâce qui relève")
+        self.assertEqual(self.video.bible_references, "Romains 5:20")
+        self.assertEqual(self.video.speaker, self.pastor)
+        self.assertIn("avant le culte", chorale.theme_hints["ecarte"])
+        self.assertNotIn("partitions", self.video.transcript)
+        event = self.video.events.get(action="transcribed")
+        self.assertIn("Thème repéré : La grâce qui relève", event.comment)
+        self.assertFalse(self.video.events.filter(action="ai_generated").exists(), "IA non configurée")
+
+    def test_a_theme_written_by_the_team_is_kept(self):
+        self.add("salle.m4a")
+        Video.objects.filter(pk=self.video.pk).update(theme="Relevés par la grâce")
+        transcribe_batch(self.batch.pk)
+        self.video.refresh_from_db()
+        self.assertEqual(self.video.theme, "Relevés par la grâce")
+
+    def test_transcription_failure_does_not_block_the_team(self):
+        source = self.add("inconnu.m4a")
+        with self.assertLogs("ai.listening", level="ERROR"):
+            transcribe_batch(self.batch.pk)
+        source.refresh_from_db()
+        self.video.refresh_from_db()
+        self.assertIn("indisponible", source.transcription_error)
+        self.assertEqual(self.video.status, Video.Status.TO_VALIDATE)
+        self.assertIn("inconnu.m4a", self.video.events.get(action="transcription_failed").comment)
+
+    def test_off_topic_file_is_flagged(self):
+        long_text = "La grâce de Dieu relève celui qui tombe. " * 12
+        other = "Le parking sera fermé samedi pour travaux, merci de garer vos voitures rue voisine. " * 8
+        first, second, third = self.add("a.m4a"), self.add("b.m4a"), self.add("c.m4a")
+        for source, text in ((first, long_text), (second, long_text), (third, other)):
+            source.transcript = text
+            source.theme_hints = listening.themes.analyze(text).to_dict()
+            source.transcribed_at = timezone.now()
+            source.save()
+        listening.assemble_video(self.video)
+        for source in (first, second, third):
+            source.refresh_from_db()
+        self.assertNotIn("hors_sujet", first.theme_hints)
+        self.assertIn("hors_sujet", third.theme_hints)
+        self.assertIn("parking", self.video.transcript, "signalé seulement : l'équipe décide")
+
+    def test_speaker_tie_gives_no_guess(self):
+        Speaker.objects.create(name="Paul Mensah", role="Diacre")
+        self.assertIsNone(listening.guess_speaker("Samuel Kouadio puis Paul Mensah"))
+        self.assertEqual(listening.guess_speaker("Merci pasteur Kouadio. Samuel Kouadio, et Paul Mensah"), self.pastor)

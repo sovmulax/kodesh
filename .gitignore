@@ -16,3 +16,6 @@ db.sqlite3
 .idea/
 .vscode/
 .DS_Store
+
+# Audio généré par le test de bout en bout
+/e2e/.cache/

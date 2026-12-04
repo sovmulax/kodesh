@@ -76,7 +76,11 @@ def batch_create(request):
 @login_required
 def batch_detail(request, pk):
     batch = get_object_or_404(Batch.objects.select_related("template", "created_by"), pk=pk)
-    context = {"batch": batch, "sources": batch.sources.all(), "videos": batch.videos.all()}
+    context = {
+        "batch": batch,
+        "sources": batch.sources.select_related("duplicate_of"),
+        "videos": batch.videos.all(),
+    }
     template = "productions/batch_detail.html#status" if _is_htmx(request) else "productions/batch_detail.html"
     return render(request, template, context)
 

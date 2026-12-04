@@ -7,7 +7,7 @@ class AITask(models.Model):
     """Une tâche confiée à l'IA : quel modèle OpenRouter, quelles consignes."""
 
     class Key(models.TextChoices):
-        METADATA = "metadata", "Titre, description et tags"
+        METADATA = "metadata", "Thème, titre, description et tags"
         SHORTS = "shorts", "Extraits pour les Shorts"
 
     key = models.CharField("tâche", max_length=32, choices=Key.choices, unique=True)

@@ -10,7 +10,7 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 - **Celery et Redis** : tâches longues (analyse, transcription, rendus)
 - **PostgreSQL** en production, SQLite en développement
 - **ffmpeg** : lecture des fichiers et rendus
-- **OpenRouter** : rédaction des titres, descriptions et propositions de Shorts
+- **OpenRouter** : thème, titres, descriptions et propositions de Shorts
 - **faster-whisper** : transcription locale, dans le worker uniquement
 
 ## Où en est le projet
@@ -21,12 +21,24 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Bibliothèque d'assets, intervenants, modèles (admin) | Fait |
 | Dépôt de plusieurs fichiers, lecture des indices (nom, durée, format), doublons | Fait |
 | Écran vidéo : trous à combler ou couper, informations YouTube, Shorts, historique | Fait |
-| Client OpenRouter, rédaction des titres et descriptions, propositions de Shorts | Fait (testé sans appel réel) |
-| Transcription locale | Écrite, à tester avec le worker |
+| Écoute des fichiers : transcription de chacun, thème annoncé, références bibliques, mots-clés, orateur, date du culte, fichiers écartés ou hors sujet | Fait (testé de bout en bout avec une transcription simulée) |
+| Client OpenRouter : thème, titre, description et tags, propositions de Shorts | Fait (testé avec un faux OpenRouter, pas encore avec le vrai) |
+| Transcription locale faster-whisper | Écrite, à essayer sur de vrais enregistrements |
 | Alignement des deux téléphones, trous, piste maîtresse, parole/musique | **Étape 0** : attend de vrais enregistrements |
 | Traitement audio, rendu vidéo, rendu des Shorts | Après l'étape 0 |
 
 En attendant l'étape 0, un dépôt produit **une** vidéo, sans trou détecté.
+
+### Retrouver le thème d'une vidéo
+
+Après l'analyse, chaque fichier est transcrit (file `transcription`), puis Kodesh cherche dans le texte, sans IA :
+
+- le **thème annoncé** (« le thème de ce matin, c'est… », « je voudrais vous parler de… ») ;
+- les **références bibliques**, écrites ou dites (« Matthieu dix-huit, à partir du verset vingt et un », « première épître de Jean ») ;
+- les **mots qui reviennent** le plus, et la part de parole du fichier (une louange est surtout de la musique) ;
+- l'**orateur**, parmi les intervenants de la bibliothèque, et la **date du culte**.
+
+Les fichiers datés d'avant le culte sont écartés, ceux qui ne partagent rien avec les autres sont signalés « hors sujet ». Les phrases fantômes que Whisper invente sur la musique (« Sous-titres réalisés par la communauté d'Amara.org ») sont retirées. Ces indices pré-remplissent le thème, les références et l'orateur, puis sont transmis à l'IA « à vérifier » : elle donne le thème quand il n'est pas annoncé, le titre, la description et les tags. Ses références ne remplacent celles du texte que si elles sont plus larges (Matthieu 6:5 devient Matthieu 6:5-13).
 
 ## Développement local
 
@@ -60,11 +72,22 @@ export DJANGO_DEBUG=1 CELERY_TASK_ALWAYS_EAGER=1
 - Créez le premier compte avec `createsuperuser`. Ensuite, les administrateurs gèrent les comptes dans **Utilisateurs** (`/utilisateurs/`) : création avec un mot de passe provisoire, rôle **Administrateur** ou **Membre**, désactivation (un compte n'est jamais supprimé), nouveau mot de passe en cas d'oubli. Chacun change le sien dans **Mon mot de passe**. Les groupes des deux rôles sont créés par `migrate` ; seul un administrateur entre dans l'admin.
 - Les icônes de l'admin sont recolorées avec la palette (`static/css/tokens.css`). Après une mise à jour de Django ou un changement de palette : `python manage.py recolor_admin_icons` (un test signale l'oubli).
 - Pour essayer l'IA, renseignez `OPENROUTER_API_KEY` et `OPENROUTER_DEFAULT_MODEL` (voir `.env.example`).
+- `TRANSCRIPTION_ENABLED=0` saute l'écoute des fichiers ; `AI_AUTO_METADATA=0` évite l'appel automatique à l'IA après la transcription (le bouton reste disponible).
 
 Tests :
 
 ```bash
 DJANGO_DEBUG=1 .venv/bin/python manage.py test
+```
+
+Le test de bout en bout (`e2e/`) fabrique de vrais fichiers audio et les fait traverser toute l'application, du dépôt à la publication. Il demande ffmpeg et les dépendances de développement, sinon il est sauté. Voir [e2e/README.md](e2e/README.md).
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+```
+
+```bash
+DJANGO_DEBUG=1 .venv/bin/python manage.py test e2e
 ```
 
 ## Déploiement (VPS)
@@ -96,6 +119,7 @@ accounts/      utilisateurs, rôles, écrans de gestion des comptes
 library/       assets, intervenants, modèles (gabarits de titre), icônes de l'admin
 productions/   dépôts, fichiers sources, vidéos, trous, passages, Shorts, circuit d'approbation, écrans
 processing/    indices tirés des noms de fichiers, ffprobe, tâche d'analyse
-ai/            client OpenRouter, consignes de l'IA, services de rédaction, transcription locale
+ai/            transcription, recherche du thème (themes.py), écoute d'un dépôt (listening.py), client OpenRouter, consignes, services de rédaction
+e2e/           test de bout en bout : scénario, fabrication des audios, doublures de Whisper et d'OpenRouter
 deploy/        nginx, démarrage du serveur web
 ```

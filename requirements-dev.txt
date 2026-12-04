@@ -1,0 +1,4 @@
+# Outils de développement et de test (en plus de requirements.txt)
+-r requirements.txt
+# Voix de synthèse du test de bout en bout (e2e/) : bibliothèque eSpeak NG et ses voix
+espeakng-loader>=0.2

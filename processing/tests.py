@@ -5,6 +5,8 @@ import tempfile
 from pathlib import Path
 from unittest import skipUnless
 
+from unittest import mock
+
 from django.core.files import File
 from django.test import SimpleTestCase, TestCase, override_settings
 
@@ -90,15 +92,17 @@ class AnalyzeBatchTests(TestCase):
         with tmp.open("rb") as fh:
             return SourceFile.objects.create(batch=self.batch, file=File(fh, name=name), original_name=name)
 
-    def test_reads_hints_flags_duplicates_and_creates_video(self):
+    def test_reads_hints_flags_duplicates_and_starts_listening(self):
         first = self.add_source("20261201_093512.wav", frequency=440)
         second = self.add_source("Voice 002.wav", frequency=440)  # même contenu : doublon
         third = self.add_source("AUD-20261201-WA0003.wav", frequency=880)
 
-        analyze_batch(self.batch.pk)
+        with mock.patch("ai.tasks.transcribe_batch") as transcribe, self.captureOnCommitCallbacks(execute=True):
+            analyze_batch(self.batch.pk)
 
         self.batch.refresh_from_db()
-        self.assertEqual(self.batch.status, Batch.Status.ANALYZED)
+        self.assertEqual(self.batch.status, Batch.Status.TRANSCRIBING)
+        transcribe.delay.assert_called_once_with(self.batch.pk)
         first.refresh_from_db(); second.refresh_from_db(); third.refresh_from_db()
         self.assertEqual(first.name_pattern, filename_hints.DATETIME)
         self.assertIsNotNone(first.name_recorded_at)
@@ -109,11 +113,22 @@ class AnalyzeBatchTests(TestCase):
         self.assertIsNone(third.duplicate_of)
 
         video = Video.objects.get(batch=self.batch)
+        self.assertEqual(video.status, Video.Status.ANALYZING, "la vidéo attend la fin de l'écoute")
+        self.assertEqual(video.event_date, datetime.date(2026, 12, 1), "date du culte tirée du nom des fichiers")
+
+        with mock.patch("ai.tasks.transcribe_batch"):
+            analyze_batch(self.batch.pk)  # relancer l'analyse ne crée pas de seconde vidéo
+        self.assertEqual(Video.objects.filter(batch=self.batch).count(), 1)
+
+    @override_settings(TRANSCRIPTION_ENABLED=False)
+    def test_without_transcription_the_video_is_ready_to_validate(self):
+        self.add_source("20261201_093512.wav")
+        analyze_batch(self.batch.pk)
+        self.batch.refresh_from_db()
+        self.assertEqual(self.batch.status, Batch.Status.ANALYZED)
+        video = Video.objects.get(batch=self.batch)
         self.assertEqual(video.status, Video.Status.TO_VALIDATE)
         self.assertTrue(video.events.filter(action="created").exists())
-
-        analyze_batch(self.batch.pk)  # relancer l'analyse ne crée pas de seconde vidéo
-        self.assertEqual(Video.objects.filter(batch=self.batch).count(), 1)
 
     def test_unreadable_file_marks_batch_in_error(self):
         bad = Path(self.media.name) / "bad.m4a"

@@ -159,7 +159,7 @@ CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TASK_DEFAULT_QUEUE = "analysis"
 CELERY_TASK_ROUTES = {
     "processing.tasks.*": {"queue": "analysis"},
-    "ai.tasks.transcribe_video": {"queue": "transcription"},
+    "ai.tasks.transcribe_*": {"queue": "transcription"},
     "ai.tasks.*": {"queue": "ai"},
 }
 CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", False)
@@ -173,8 +173,14 @@ OPENROUTER_APP_NAME = env("OPENROUTER_APP_NAME", "Kodesh")
 OPENROUTER_TIMEOUT_SECONDS = float(env("OPENROUTER_TIMEOUT_SECONDS", "180"))
 # Au-delà, la transcription envoyée à l'IA est tronquée (≈ 3 h de parole).
 AI_MAX_TRANSCRIPT_CHARS = int(env("AI_MAX_TRANSCRIPT_CHARS", "200000"))
+# Après la transcription d'un dépôt, l'IA propose d'elle-même thème, titre et description
+# (si une clé et un modèle sont configurés).
+AI_AUTO_METADATA = env_bool("AI_AUTO_METADATA", True)
 
-# Transcription locale (faster-whisper), exécutée par le worker « transcription »
+# Transcription locale (faster-whisper), exécutée par le worker « transcription ».
+# Chaque fichier déposé est transcrit pour en retrouver le thème.
+TRANSCRIPTION_ENABLED = env_bool("TRANSCRIPTION_ENABLED", True)
+TRANSCRIPTION_BACKEND = env("TRANSCRIPTION_BACKEND", "ai.transcription.transcribe")
 WHISPER_MODEL = env("WHISPER_MODEL", "small")
 WHISPER_COMPUTE_TYPE = env("WHISPER_COMPUTE_TYPE", "int8")
 WHISPER_CPU_THREADS = int(env("WHISPER_CPU_THREADS", "0"))

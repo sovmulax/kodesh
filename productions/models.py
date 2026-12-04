@@ -24,6 +24,7 @@ class Batch(models.Model):
     class Status(models.TextChoices):
         UPLOADED = "uploaded", "Déposé"
         ANALYZING = "analyzing", "En analyse"
+        TRANSCRIBING = "transcribing", "Transcription"
         ANALYZED = "analyzed", "Analysé"
         ERROR = "error", "Erreur"
 
@@ -81,6 +82,14 @@ class SourceFile(models.Model):
     )
 
     analyzed_at = models.DateTimeField("analysé le", null=True, blank=True)
+
+    # Écoute : transcription du fichier et indices de thème qu'on en tire (ai.themes)
+    transcript = models.TextField("transcription", blank=True)
+    transcript_segments = models.JSONField("segments de transcription", default=list, blank=True)
+    transcribed_at = models.DateTimeField("transcrit le", null=True, blank=True)
+    transcription_error = models.TextField("erreur de transcription", blank=True)
+    theme_hints = models.JSONField("indices de thème", default=dict, blank=True)
+
     created_at = models.DateTimeField("déposé le", auto_now_add=True)
 
     class Meta:
@@ -90,6 +99,20 @@ class SourceFile(models.Model):
 
     def __str__(self):
         return self.original_name
+
+    @property
+    def hints(self):
+        from ai.themes import ThemeHints
+
+        return ThemeHints.from_dict(self.theme_hints)
+
+    @property
+    def speech_share(self):
+        """Part du fichier où l'on parle (le reste : musique, silence), entre 0 et 1."""
+        speech = (self.theme_hints or {}).get("parole_s")
+        if speech is None or not self.duration_seconds:
+            return None
+        return min(1.0, speech / self.duration_seconds)
 
 
 class Video(models.Model):
@@ -120,6 +143,13 @@ class Video(models.Model):
     subject = models.CharField(
         "titre court / sujet", max_length=150, blank=True, help_text="Remplit {titre} dans le gabarit du modèle."
     )
+    theme = models.CharField(
+        "thème du message", max_length=150, blank=True,
+        help_text="Retrouvé dans la transcription (annonce de l'orateur, puis IA). À corriger si besoin.",
+    )
+    bible_references = models.CharField(
+        "références bibliques", max_length=255, blank=True, help_text="Séparées par des virgules."
+    )
 
     # Métadonnées YouTube
     title = models.CharField("titre", max_length=YOUTUBE_TITLE_MAX, blank=True)
@@ -138,6 +168,7 @@ class Video(models.Model):
         "segments de transcription", default=list, blank=True,
         help_text="Liste de {start, end, text, words} produite par la transcription.",
     )
+    theme_hints = models.JSONField("indices de thème", default=dict, blank=True)
 
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, verbose_name="créée par", null=True, on_delete=models.SET_NULL, related_name="+"
@@ -158,7 +189,7 @@ class Video(models.Model):
         permissions = [("approve_video", "Peut approuver ou renvoyer une vidéo")]
 
     def __str__(self):
-        return self.title or self.subject or f"Vidéo n° {self.pk}"
+        return self.title or self.subject or self.theme or f"Vidéo n° {self.pk}"
 
     @property
     def is_editable(self):
@@ -169,6 +200,12 @@ class Video(models.Model):
 
     def tag_list(self):
         return [tag.strip() for tag in self.tags.split(",") if tag.strip()]
+
+    @property
+    def hints(self):
+        from ai.themes import ThemeHints
+
+        return ThemeHints.from_dict(self.theme_hints)
 
     def clean(self):
         if self.trim_end is not None and self.trim_end <= self.trim_start:
@@ -272,6 +309,8 @@ class VideoEvent(models.Model):
         CREATED = "created", "Création"
         EDITED = "edited", "Modification des informations"
         GAP_DECIDED = "gap_decided", "Décision sur un trou"
+        TRANSCRIBED = "transcribed", "Transcription et thème"
+        TRANSCRIPTION_FAILED = "transcription_failed", "Échec de la transcription"
         AI_GENERATED = "ai_generated", "Proposition de l'IA"
         AI_FAILED = "ai_failed", "Échec de l'IA"
         RENDER_STARTED = "render_started", "Rendu lancé"

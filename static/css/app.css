@@ -80,7 +80,7 @@ aside form { margin-bottom: .75rem; }
 .badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--k-neutral-soft); color: var(--k-text); vertical-align: middle; }
 .badge.large { font-size: .9rem; padding: .25rem .8rem; }
 .badge-to_validate, .badge-sent_back, .badge-gap-pending, .badge-short-proposed { background: var(--k-warn-soft); color: var(--k-warn); }
-.badge-to_approve, .badge-analyzing, .badge-uploaded, .badge-rendering { background: var(--k-accent-soft); color: var(--k-accent); }
+.badge-to_approve, .badge-analyzing, .badge-uploaded, .badge-rendering, .badge-transcribing { background: var(--k-accent-soft); color: var(--k-accent); }
 .badge-approved, .badge-published, .badge-analyzed, .badge-gap-fill, .badge-short-accepted, .badge-short-rendered { background: var(--k-ok-soft); color: var(--k-ok); }
 .badge-error { background: var(--k-danger-soft); color: var(--k-danger); }
 .badge-gap-cut, .badge-short-rejected { background: var(--k-neutral-soft); color: var(--k-muted); }
@@ -96,6 +96,17 @@ tr:last-child td { border-bottom: none; }
 .gap, .short { border: 1px solid var(--k-line); border-radius: var(--k-radius-sm); padding: .75rem; margin-bottom: .75rem; }
 .gap header, .short header { display: flex; gap: .75rem; align-items: baseline; flex-wrap: wrap; }
 .gap-pending { border-left: 4px solid var(--k-warn); }
+
+.source { border-bottom: 1px solid var(--k-line); padding: .75rem 0; }
+.source:first-of-type { padding-top: 0; }
+.source header { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; margin-bottom: .35rem; }
+.source-flagged { border-left: 4px solid var(--k-warn); padding-left: .75rem; }
+.flag { background: var(--k-warn-soft); color: var(--k-warn); border-radius: var(--k-radius-sm); padding: .35rem .6rem; margin: .25rem 0 .5rem; }
+dl.hints { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0 0 .5rem; }
+dl.hints dt { color: var(--k-muted); }
+dl.hints dd { margin: 0; }
+details summary { cursor: pointer; color: var(--k-accent); }
+.transcript { white-space: pre-wrap; max-height: 320px; overflow-y: auto; background: var(--k-bg); border-radius: var(--k-radius-sm); padding: .6rem .8rem; margin-top: .4rem; }
 .short-rejected { opacity: .6; }
 
 .messages { list-style: none; padding: 0; margin: 0 0 1rem; }

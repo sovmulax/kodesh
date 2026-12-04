@@ -30,6 +30,7 @@
       <li>
         <a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
         <div class="muted small">{{ video.template }}{% if video.event_date %} · {{ video.event_date|date:"j F Y" }}{% endif %}</div>
+        {% if video.theme and video.theme != video.subject %}<div class="small">Thème : {{ video.theme }}</div>{% endif %}
       </li>
       {% empty %}
       <li class="muted small">Aucune vidéo.</li>

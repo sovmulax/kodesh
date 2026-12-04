@@ -15,13 +15,21 @@ from productions.models import (
     VideoEvent,
 )
 
-from . import prompts
+from . import prompts, themes
 from .models import AITask, AIUsage
 from .openrouter import get_client
 
 
 class AIServiceError(Exception):
     pass
+
+
+def is_ready(key):
+    """L'IA peut-elle être appelée pour cette tâche (clé, modèle, tâche activée) ?"""
+    if not settings.OPENROUTER_API_KEY:
+        return False
+    task = AITask.objects.filter(key=key, is_enabled=True).first()
+    return bool(task and task.effective_model)
 
 
 def _task(key):
@@ -75,14 +83,23 @@ def _limited_transcript(text):
 
 
 def generate_metadata(video, *, user=None, client=None):
-    """Remplit titre, description et tags de la vidéo à partir de sa transcription."""
+    """Thème, références, titre, description et tags de la vidéo, à partir de sa transcription."""
     if not video.transcript.strip():
         raise AIServiceError("La vidéo n'a pas encore de transcription.")
     if not video.is_editable:
         raise AIServiceError("Les informations de cette vidéo ne sont plus modifiables.")
     task = _task(AITask.Key.METADATA)
 
-    user_message = "\n".join([*_context_lines(video), "", "Transcription :", _limited_transcript(video.transcript)])
+    hint_lines = video.hints.prompt_lines()
+    user_message = "\n".join(
+        [
+            *_context_lines(video),
+            *(["", "Indices repérés automatiquement (à vérifier) :", *hint_lines] if hint_lines else []),
+            "",
+            "Transcription :",
+            _limited_transcript(video.transcript),
+        ]
+    )
     data = _call(
         task,
         video=video,
@@ -104,15 +121,67 @@ def generate_metadata(video, *, user=None, client=None):
         parts.append(template.description_footer.content.strip())
     description = truncate("\n\n".join(p for p in parts if p), YOUTUBE_DESCRIPTION_MAX)
     tags = _merge_tags(data.get("tags") or [], template.fixed_tag_list())
+    theme = (data.get("theme") or "").strip()[:150] or video.theme
+    references = merge_references(video.hints.reference_list(), data.get("references") or [])
 
     with transaction.atomic():
         video.subject = video.subject or short_title[:150]
+        video.theme = theme
+        if references:
+            video.bible_references = ", ".join(references)[:255]
         video.title = title
         video.description = description
         video.tags = tags
-        video.save(update_fields=["subject", "title", "description", "tags", "updated_at"])
-        workflow.log(video, VideoEvent.Action.AI_GENERATED, user=user, comment="Titre, description et tags proposés.")
+        video.save(
+            update_fields=["subject", "theme", "bible_references", "title", "description", "tags", "updated_at"]
+        )
+        workflow.log(
+            video,
+            VideoEvent.Action.AI_GENERATED,
+            user=user,
+            comment=f"Thème « {theme} », titre, description et tags proposés." if theme else
+            "Titre, description et tags proposés.",
+        )
     return video
+
+
+def merge_references(found, proposed, limit=6):
+    """Références repérées dans la transcription, complétées et précisées par celles de l'IA.
+
+    Une référence de l'IA est récrite au format commun ; si on ne la reconnaît pas comme
+    une référence biblique, elle est ignorée (l'IA a pu l'inventer ou mal la former).
+    Si elle englobe une référence déjà repérée (« Matthieu 6:5-13 » pour « Matthieu 6:5 »),
+    elle la remplace.
+    """
+    merged = []
+
+    def add(ref, may_replace):
+        for index, existing in enumerate(merged):
+            if existing == ref or _covers(existing, ref):
+                return
+            if may_replace and _covers(ref, existing):
+                merged[index] = ref
+                return
+        merged.append(ref)
+
+    for text in found:
+        for ref in themes.find_references(str(text)):
+            add(ref, may_replace=False)
+    for text in proposed:
+        for ref in themes.find_references(str(text)):
+            add(ref, may_replace=True)
+    return [str(ref) for ref in merged[:limit]]
+
+
+def _covers(wide, narrow):
+    """Le passage `wide` contient-il le passage `narrow` (même livre, même chapitre) ?"""
+    if (wide.ordinal, wide.book, wide.chapter) != (narrow.ordinal, narrow.book, narrow.chapter):
+        return False
+    if not wide.verse_start or not narrow.verse_start:
+        return False
+    return wide.verse_start <= narrow.verse_start and (wide.verse_end or wide.verse_start) >= (
+        narrow.verse_end or narrow.verse_start
+    )
 
 
 def propose_shorts(video, *, user=None, client=None):
