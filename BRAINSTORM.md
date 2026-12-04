@@ -17,7 +17,7 @@ L'outil n'est **pas** un Premiere ou un DaVinci allégé, avec une timeline libr
 Déposer → Analyser → Valider → Rendre → Approuver → Exporter
 ```
 
-L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la machine propose et **valide**. Le seul geste de montage manuel est la **coupe du début et de la fin**.
+L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la machine propose et **valide**. Les seuls gestes manuels sont la **coupe du début et de la fin** et la décision de **combler ou non un trou**.
 
 **Hors périmètre** (pour rester simple) :
 - timeline multipiste libre
@@ -28,27 +28,42 @@ L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la mac
 
 ## 2. Ce qu'on a décidé
 
+### Contenus et sources
 | Sujet | Décision | Conséquence pour l'outil |
 |-------|----------|--------------------------|
 | Contenus | Prédications et enseignements, podcasts et émissions, musique et louange | Plusieurs profils audio, voir [section 5](#5-qualité-audio--la-priorité) |
-| Vidéo type | Souvent un **culte complet**, musique et parole mêlées | Détection automatique parole/musique et traitement adapté à chaque passage |
-| Volume | 5 à 20 fichiers audio par semaine | Un petit serveur suffit ; les traitements lourds tournent en tâche de fond |
-| Sources | Enregistreur dédié et téléphone | Formats variés (WAV, MP3, M4A), qualité inégale |
-| Double enregistrement | Le téléphone enregistre **souvent le même moment** en secours | Alignement des deux sources, choix de la meilleure, trous comblés par l'autre |
-| Regroupement | Aujourd'hui, **il faut écouter** pour savoir | Le nom de fichier ne suffit pas : analyse du son lui-même |
-| Nature des morceaux | Un **long enregistrement coupé** en plusieurs fichiers | Enchaînement sans blanc ; une phrase coupée net à la jonction est un indice très fort |
-| Transfert | Copie directe **et** WhatsApp/Drive | Les dates sont parfois perdues : on ne peut pas compter uniquement sur elles |
+| Vidéo type | Souvent un **culte complet** de **2 à 3 h**, musique et parole mêlées | Détection parole/musique ; fichiers de travail volumineux |
+| Volume | 5 à 20 fichiers audio par semaine | Un petit serveur suffit |
+| Sources | **Deux téléphones** : un **posé dans la salle** (principal) et un **près de l'orateur** (secours) | Deux prises de son différentes à aligner et à combiner |
+| Double enregistrement | Les deux téléphones captent **souvent le même moment** | Choix de la meilleure source par passage, trous comblés par l'autre |
+| Noms de fichiers | Tous les styles : `Voice 001.m4a`, `20261201_093512.m4a`, `AUD-20261201-WA0003`, renommés à la main | Le nom aide parfois, mais on ne peut jamais compter dessus |
+| Regroupement | Aujourd'hui, **il faut écouter** pour savoir | Analyse du son lui-même |
+| Coupures | Quelqu'un **arrête puis relance** l'enregistrement | Il y a un **vrai trou** entre deux fichiers |
+| Raison des arrêts | **Les deux** : parfois pour sauter un passage à ne pas publier, parfois par accident | L'outil **propose** de combler chaque trou et l'équipe **décide** passage par passage |
+| Transfert | Copie directe **et** WhatsApp/Drive | Les dates sont parfois perdues |
+
+### Rendu
+| Sujet | Décision | Conséquence pour l'outil |
+|-------|----------|--------------------------|
 | Visuel des vidéos audio | Image fixe **ou** forme d'onde animée | Choix par modèle |
-| Rushes | Un fichier, ou plusieurs à assembler bout à bout | Même logique d'ordre que pour les audios |
+| Rushes | Un fichier, ou plusieurs à assembler, filmés en **1080p** | Export en 1080p |
 | Extras | **Shorts** uniquement | Miniatures, chapitres et SRT ne sont pas demandés pour l'instant |
-| Shorts | L'IA propose les extraits, l'humain valide, **sous-titres incrustés toujours** | Transcription horodatée au mot |
-| IA | Mixte : transcription en local, rédaction via une API | Coût faible, fichiers audio jamais envoyés à l'extérieur |
-| Langue | Français uniquement | La transcription en français est bien prise en charge |
+| Shorts | L'IA propose, l'humain valide, **sous-titres incrustés toujours** | Transcription horodatée au mot |
 | Coupe manuelle | Début et fin seulement | Pas de timeline de montage |
-| Utilisateurs | Équipe avec **rôles** | Comptes, droits et circuit d'approbation |
+| Langue | Français uniquement | |
+
+### Organisation et technique
+| Sujet | Décision | Conséquence pour l'outil |
+|-------|----------|--------------------------|
+| Rôles | **2 rôles** : Administrateur et Membre | Voir [section 9](#9-équipe-rôles-et-validation) |
+| Approbation | **L'administrateur approuve** avant l'export | Circuit de validation |
+| Assets | Logo, intro/outro vidéo et charte graphique **existent déjà** | On commence par les importer dans la bibliothèque |
+| Chaînes | Une seule | Une seule bibliothèque |
 | Hébergement | Serveur / VPS | Accessible par navigateur depuis n'importe où |
-| Publication | **Export uniquement** | Pas d'API YouTube, donc pas de souci de quota ni de connexion au compte |
-| Chaînes | Une seule | Une seule bibliothèque d'assets |
+| Publication | **Export uniquement** | Pas d'API YouTube, donc pas de quota ni de connexion au compte |
+| Délai | **Quelques heures** entre le dépôt et l'export | Ordre des tâches optimisé, voir [section 10](#10-architecture-technique) |
+| IA | Transcription **en local avec un modèle léger** ; rédaction via une API | Gratuit et rapide, mais textes et sous-titres à relire davantage |
+| Budget | **À définir** | Estimation en [section 10](#estimation-du-budget-mensuel) |
 
 ---
 
@@ -57,10 +72,10 @@ L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la mac
 ```mermaid
 flowchart LR
     subgraph A[Flux A : audios vers vidéos]
-        A1[Dépôt des audios<br/>enregistreur et téléphone] --> A2[Regroupement par événement]
-        A2 --> A3[Ordre et alignement des sources]
-        A3 --> A4[Validation humaine]
-        A4 --> A5[Piste maîtresse<br/>meilleure source, trous comblés]
+        A1[Dépôt des audios<br/>téléphone salle et téléphone pupitre] --> A2[Regroupement par culte]
+        A2 --> A3[Alignement des deux téléphones]
+        A3 --> A4[Validation : ordre et trous à combler]
+        A4 --> A5[Piste maîtresse<br/>meilleure source par passage]
         A5 --> A6[Traitement audio<br/>parole et musique]
         A6 --> A7[Image fixe ou forme d'onde]
     end
@@ -71,7 +86,7 @@ flowchart LR
     A7 --> M[Titre et description proposés par l'IA]
     B3 --> M
     M --> S[Shorts proposés par l'IA]
-    M --> AP[Approbation par le responsable]
+    M --> AP[Approbation par l'administrateur]
     S --> AP
     AP --> E[Export : MP4 et fiche à copier]
     L[(Bibliothèque d'assets)] -.-> A7
@@ -84,68 +99,79 @@ flowchart LR
 ## 4. Le cœur du problème : regrouper, ordonner et aligner les audios
 
 ### Ce qu'on sait
-- Les noms de fichiers ne disent rien d'utile : aujourd'hui, il faut écouter.
-- Un enregistrement long est coupé en plusieurs fichiers, sans blanc entre eux.
-- Deux appareils captent souvent **le même moment** : l'enregistreur (son principal) et le téléphone (secours).
-- Les dates sont conservées quand on copie directement, souvent perdues via WhatsApp ou Drive.
+- Deux téléphones enregistrent souvent le même culte : le **téléphone de salle** (principal) et le **téléphone pupitre** (près de l'orateur, en secours).
+- Chaque téléphone peut produire **plusieurs fichiers**, parce que quelqu'un arrête puis relance l'enregistrement. **Entre deux fichiers, il manque donc un passage.**
+- Ce passage manquant est parfois **voulu** (annonces, offrande, moment privé) et parfois **accidentel**.
+- Les noms de fichiers et les dates aident quand ils existent, mais ne sont jamais garantis.
 
-### Étape 1 : séparer par appareil
-La **signature technique** (format, fréquence d'échantillonnage, nombre de canaux, débit, style de nom comme `ZOOM0001` ou `Voice 003`) indique de quel appareil vient chaque fichier. C'est fiable et instantané.
+### Étape 1 : lire tous les indices gratuits
+| Indice | Ce qu'il apporte |
+|--------|------------------|
+| `20261201_093512.m4a` | La date et l'**heure de début** de l'enregistrement, si le fichier n'a pas été renommé |
+| `Voice 001`, `Voice 002`… | L'ordre des fichiers **d'un même téléphone** |
+| `AUD-20261201-WA0003` | La date et l'ordre de **réception** sur WhatsApp, pas d'enregistrement : indice faible |
+| Date du fichier, si conservée | La fin de l'enregistrement (début = date − durée) |
+| Signature technique (format, fréquence d'échantillonnage, débit) | De quel téléphone vient le fichier, si les deux modèles diffèrent |
 
-### Étape 2 : ordonner les fichiers d'un même appareil
-Plusieurs indices se cumulent dans un **score de confiance** :
-
-| Indice | Ce qu'on regarde | Coût |
-|--------|------------------|------|
-| Numérotation de l'appareil | `ZOOM0001` avant `ZOOM0002` | Nul |
-| Dates, si conservées | Début de B ≈ fin de A. Attention : la date de modification correspond souvent à la *fin* de l'enregistrement, donc début = date − durée | Nul |
-| Continuité à la jonction | A s'arrête en plein son, B démarre en plein son, même bruit de fond, même niveau | Faible |
-| Transcription des jonctions | Les 20 dernières secondes de A et les 20 premières de B forment une phrase continue. On ne transcrit que les bords : c'est rapide même sans carte graphique | Moyen |
-| Position dans l'événement | Un fichier qui commence par du silence ou du brouhaha est sans doute le premier ; un fichier qui finit en plein son a forcément une suite | Faible |
-
-### Étape 3 : aligner les appareils entre eux (la clé)
-Quand le téléphone a enregistré le même moment, l'outil cherche **où chaque morceau de l'enregistreur se place dans l'enregistrement du téléphone**, en comparant les formes d'onde (corrélation). C'est le même principe que les outils qui synchronisent le son d'une caméra et celui d'un enregistreur.
+### Étape 2 : aligner les deux téléphones (la clé)
+L'outil compare les formes d'onde pour trouver **où chaque fichier se place par rapport aux autres** dans le temps. C'est le même principe que les outils qui synchronisent le son d'une caméra et celui d'un enregistreur.
 
 Ce que ça apporte :
-- les morceaux sont **ordonnés sans aucune date**, à la milliseconde près ;
-- on voit les **trous** (enregistreur arrêté, carte pleine, batterie vide) ;
-- on reconnaît que deux fichiers sont **le même moment** (un doublon) et pas une suite.
+- les fichiers sont **ordonnés sans aucune date**, à la milliseconde près ;
+- on sait quel fichier vient de **quel téléphone**, même si les deux modèles sont identiques : deux fichiers qui couvrent le même moment viennent forcément de deux appareils ;
+- on voit **chaque trou** de chaque téléphone, et si l'autre l'a couvert ;
+- les fichiers de cultes différents se séparent tout seuls, puisqu'ils ne s'alignent pas entre eux.
 
-Le téléphone devient la « règle graduée » de l'événement, et inversement si c'est lui qui est découpé.
+Comme les deux téléphones sont rarement arrêtés au même moment, chacun sert de « règle graduée » pour placer les fichiers de l'autre.
 
-> **À vérifier sur vos fichiers :** le téléphone est souvent placé ailleurs dans la salle (autre distance, autre écho). L'alignement fonctionne en général malgré tout, mais c'est le premier point à tester dans le prototype.
+> **Premier point à vérifier sur vos fichiers :** les deux téléphones entendent la salle différemment (l'un près de l'orateur, l'autre dans l'assemblée). L'alignement fonctionne en général malgré tout, car la sonorisation et les voix sont audibles des deux côtés, mais c'est le premier test du prototype.
 
-### Étape 4 : construire la piste maîtresse
-- **Source principale** : la meilleure qualité (souvent l'enregistreur), choisie automatiquement d'après des mesures (bruit, saturation, richesse du son) et modifiable à la main.
-- **Trous comblés** par l'autre source, avec ajustement du niveau et du timbre et un fondu court, pour que le passage s'entende le moins possible. Ces passages sont signalés.
-- **Trou sans aucune source** : signalé à l'équipe.
-- Entre deux morceaux d'un même appareil : **ni blanc ni fondu**. Il faut décoder proprement les MP3 et M4A, qui ajoutent quelques millisecondes de silence au début et à la fin ; sinon on entend une micro-coupure à la jonction.
+### Étape 3 : décider des trous (avec l'équipe)
+Pour chaque trou d'un téléphone, trois cas :
+
+| Situation | Ce que fait l'outil |
+|-----------|---------------------|
+| L'autre téléphone **couvre** le passage | Il **propose de combler**, avec un bouton pour écouter le passage manquant (début, milieu, fin). L'équipe choisit **« Combler »** ou **« Laisser couper »** |
+| **Aucun** téléphone ne couvre le passage | C'est sans doute un saut volontaire (les deux ont été arrêtés) : la coupure est gardée, avec un fondu court pour éviter un raccord brutal |
+| Le passage comblé contient de la musique ou une annonce | Il l'indique (« passage de musique », « parole ») pour aider à décider vite |
+
+Le modèle peut fixer un **choix par défaut** (« toujours proposer », « combler si moins de 2 minutes »…), mais la décision finale reste humaine.
+
+### Étape 4 : construire la piste maîtresse (meilleure source par passage)
+Les deux téléphones ont des forces différentes :
+- le **téléphone pupitre** capte une **voix plus directe**, avec moins d'écho et de bruit d'assemblée : il est souvent meilleur pour la **prédication** ;
+- le **téléphone de salle** capte un **meilleur équilibre** de l'ensemble : il est souvent meilleur pour la **louange**.
+
+L'outil choisit donc automatiquement la meilleure source **passage par passage**, en s'appuyant sur la détection parole/musique et sur des mesures (bruit, saturation, écho). Si le téléphone pupitre **sature** quand l'orateur crie, l'outil bascule sur l'autre téléphone pour ce passage. Chaque changement de source se fait avec un ajustement du niveau et du timbre et un fondu court. Tout reste visible et modifiable.
 
 ### Interface de validation
-- Une **frise de contrôle** par événement (ce n'est pas une timeline de montage) : une ligne par appareil, les morceaux placés, les zones couvertes, les trous en rouge, la source retenue en surbrillance.
+- Une **frise de contrôle** par culte (ce n'est pas une timeline de montage) : une ligne par téléphone, les fichiers placés, les trous, les passages parole et musique en couleur, la source retenue en surbrillance.
+- **Une carte par trou** : écouter, puis « Combler » ou « Laisser couper ».
+- **« Écouter le raccord »** sur chaque changement de source et chaque coupure.
+- Un indicateur de confiance : vert (automatique), orange (à vérifier), rouge (fichier non placé).
 - Des corrections par glisser-déposer si l'outil s'est trompé.
-- **« Écouter la jonction »** : 5 secondes avant et 5 secondes après chaque raccord, et chaque passage comblé par le téléphone.
-- Un indicateur de confiance par groupe : vert (automatique), orange (à vérifier), rouge (fichier non placé).
 
 ---
 
 ## 5. Qualité audio : la priorité
 
-Règle de base : tout le traitement se fait en WAV, sans perte, avec **un seul encodage avec perte** à la toute fin.
+Règle de base : on décode une seule fois, tout le traitement se fait en WAV sans perte, et on encode **une seule fois** à la fin. Les fichiers des téléphones sont déjà compressés (M4A, MP3) : il ne faut pas ajouter de pertes.
 
-### Le défi du culte complet
-Une même vidéo mélange de la **musique forte** (louange) et de la **parole plus faible** (prédication), parfois avec des passages venant du téléphone. Un traitement unique abîmerait l'un ou l'autre : une réduction de bruit sur la musique la dénature, et sans nivellement la prédication paraît trop faible.
+### Les défis
+- **Culte complet** : de la musique forte (louange) et de la parole plus faible (prédication) dans la même vidéo.
+- **Prise de son au téléphone** : écho de la salle, bruit de l'assemblée, saturation quand l'orateur est proche et parle fort. Beaucoup d'applications ajustent aussi le volume toutes seules, ce qui fait « pomper » le niveau.
 
 ### Chaîne de traitement proposée
 1. Conversion en WAV 48 kHz, 24 bits (format de travail).
-2. **Détection automatique parole/musique** : des outils existent, par exemple inaSpeechSegmenter de l'INA, conçu sur des contenus en français. Le résultat s'affiche en couleur sur la frise et reste corrigeable.
-3. **Passages de parole** : filtre passe-haut vers 80 Hz, réduction de bruit douce (plus forte sur les passages venant du téléphone), nivellement de la voix.
-4. **Passages de musique** : ni réduction de bruit ni nivellement agressif ; on respecte la dynamique.
-5. **Équilibrage entre passages** : la prédication ne doit pas paraître beaucoup plus faible que la louange. Sinon l'auditeur monte le volume, puis sursaute quand la musique reprend. Les changements de gain se font en douceur aux transitions.
-6. **Normalisation du volume en 2 passes** : cible **−14 LUFS** intégré et **−1 dBTP** en crête réelle. C'est la référence de YouTube.
-7. Encodage final : **AAC-LC, 384 kb/s, 48 kHz, stéréo** (recommandation officielle de YouTube).
+2. **Détection automatique parole/musique** : des outils existent, par exemple inaSpeechSegmenter de l'INA, conçu sur des contenus en français. Le résultat sert aussi au choix de la source (section 4, étape 4).
+3. **Choix de la meilleure source** par passage, et réparation légère des saturations quand l'autre source ne peut pas prendre le relais.
+4. **Passages de parole** : filtre passe-haut vers 80 Hz, réduction de bruit douce, réduction d'écho légère, nivellement de la voix.
+5. **Passages de musique** : ni réduction de bruit ni nivellement agressif ; on respecte la dynamique.
+6. **Équilibrage entre passages** : la prédication ne doit pas paraître beaucoup plus faible que la louange. Les changements de gain se font en douceur aux transitions.
+7. **Normalisation du volume en 2 passes** : cible **−14 LUFS** intégré et **−1 dBTP** en crête réelle. C'est la référence de YouTube.
+8. Encodage final : **AAC-LC, 384 kb/s, 48 kHz, stéréo** (recommandation officielle de YouTube).
 
-Des mesures avant/après sont affichées (LUFS, crêtes), avec une alerte si la source sature.
+Des mesures avant/après sont affichées (LUFS, crêtes), avec une alerte quand la source sature.
 
 ### Profils audio (choisis dans le modèle)
 - **Culte complet** : parole et musique détectées automatiquement.
@@ -158,19 +184,19 @@ Des mesures avant/après sont affichées (LUFS, crêtes), avec une alerte si la 
 ## 6. Habillage visuel
 
 ### Vidéos longues issues d'un audio
-- **Image fixe** : fond de l'organisation, titre, orateur, date, logo. Rendu très rapide.
-- **Forme d'onde animée** : même base, avec une onde ou un spectre qui bouge au rythme du son.
+- **Image fixe** : fond de l'organisation, titre, orateur, date, logo. Rendu très rapide, quelques minutes même pour 3 h.
+- **Forme d'onde animée** : même base, avec une onde qui bouge au rythme du son. Sur 3 h, le rendu est plus long, de l'ordre de plusieurs dizaines de minutes à mesurer ; on peut l'accélérer en réduisant la zone animée ou le nombre d'images par seconde.
 
-### Rushes vidéo
-- Assemblage bout à bout si la caméra a coupé l'enregistrement en plusieurs fichiers (même logique d'ordre qu'en [section 4](#4-le-cœur-du-problème--regrouper-ordonner-et-aligner-les-audios)).
+### Rushes vidéo (1080p)
+- Assemblage bout à bout si l'enregistrement est en plusieurs fichiers.
 - Coupe du début et de la fin.
-- Intro et outro, logo en filigrane, bandeau nom et fonction de l'intervenant.
+- Intro et outro de l'organisation, logo en filigrane, bandeau nom et fonction de l'intervenant.
 - Même chaîne de traitement audio que les audios.
 
 ### Shorts
 - Format vertical 1080×1920, 3 minutes maximum (limite YouTube).
 - **L'IA propose** des passages forts à partir de la transcription : une idée complète, un début et une fin propres. **L'équipe valide** et ajuste le début et la fin.
-- **Sous-titres incrustés, toujours**, mot par mot, dans le style de l'organisation (police, couleurs, position).
+- **Sous-titres incrustés, toujours**, mot par mot, dans le style de la charte. Comme la transcription vient d'un modèle léger, l'écran du Short permet de **corriger le texte** avant le rendu.
 - Short issu d'un audio : fond vertical, forme d'onde, sous-titres et logo.
 - Short issu d'un rush : recadrage vertical (au centre ou sur une position choisie) et sous-titres.
 - Un titre et une description propres à chaque Short, proposés par l'IA.
@@ -179,25 +205,26 @@ Des mesures avant/après sont affichées (LUFS, crêtes), avec une alerte si la 
 
 ## 7. Bibliothèque d'assets et modèles
 
-Une seule chaîne, donc **une seule bibliothèque**, gérée par l'administrateur.
+Une seule chaîne, donc **une seule bibliothèque**, gérée par l'administrateur. **Logo, intro/outro et charte existent déjà** : la première étape sera de les importer.
 
 **Types d'assets :**
 - logos (PNG transparents, variantes claire et sombre) ;
 - images de fond, horizontales et **verticales** (pour les Shorts) ;
 - clips d'intro et d'outro ;
 - jingles et musiques de fond ;
-- polices, palette de couleurs, **style des sous-titres des Shorts** ;
+- polices, palette de couleurs, **style des sous-titres des Shorts** (tirés de la charte) ;
 - blocs de texte : pied de description (liens, réseaux sociaux, contacts, dons) ;
 - listes : orateurs et intervenants (nom, fonction, photo), séries et thèmes.
 
 **Le concept clé : le modèle (*template*).** Il combine des assets et des règles. Exemple :
 
 > **Modèle « Culte du dimanche »**
-> - Profil audio : culte complet (parole et musique détectées)
+> - Profil audio : culte complet (parole et musique détectées, meilleure source par passage)
+> - Trous : toujours proposer de combler
 > - Visuel : forme d'onde sur `fond_dimanche.png`, logo en haut à droite
 > - Titre : `{Titre} | {Orateur} | Culte du {Date}`
 > - Description : `{Résumé IA}` et le bloc « Pied de description standard »
-> - Shorts : fond `fond_vertical.png`, sous-titres au style « Shorts 2026 »
+> - Shorts : fond `fond_vertical.png`, sous-titres au style de la charte
 > - Aide-mémoire YouTube Studio : playlist « Cultes 2026 », visibilité publique
 
 Une fois les modèles en place, produire une vidéo se résume à : **déposer, choisir le modèle, valider**.
@@ -213,7 +240,7 @@ Une fois les modèles en place, produire une vidéo se résume à : **déposer, 
 | **Tags** | proposés par l'IA, plus les tags fixes du modèle |
 | **Réglages YouTube** | aide-mémoire (playlist, visibilité, catégorie) à reporter dans YouTube Studio |
 
-Tout reste **modifiable**, puis passe par l'approbation.
+Tout reste **modifiable**, puis passe par l'approbation de l'administrateur.
 
 **Export** (pas de publication automatique) :
 - le MP4 de chaque vidéo et de chaque Short ;
@@ -227,17 +254,16 @@ Tout reste **modifiable**, puis passe par l'approbation.
 
 ## 9. Équipe, rôles et validation
 
-### Rôles proposés (à confirmer)
+### Rôles
 | Rôle | Peut… |
 |------|-------|
-| **Administrateur** | gérer les utilisateurs, la bibliothèque d'assets et les modèles |
-| **Préparateur** | déposer, valider les groupes et l'ordre, couper début et fin, lancer les rendus, choisir les Shorts |
-| **Responsable** | relire et modifier titres et descriptions, approuver ou renvoyer, télécharger, marquer comme publiée |
+| **Administrateur** | gérer les comptes, la bibliothèque d'assets et les modèles ; **approuver ou renvoyer** une vidéo ; faire tout ce que fait un membre |
+| **Membre** | déposer, valider l'ordre, décider des trous, couper le début et la fin, lancer les rendus, choisir les Shorts, rédiger ou corriger titres et descriptions, télécharger une vidéo approuvée |
 
 ### Cycle de vie d'une vidéo
 ```
-déposée → en analyse → groupes à valider → en rendu → à approuver → approuvée → publiée
-                                                          ↘ renvoyée (retour au préparateur)
+déposée → en analyse → à valider → en rendu → à approuver → approuvée → publiée
+                                                   ↘ renvoyée (retour au membre, avec un commentaire)
 ```
 - Le statut « publiée » se coche à la main, éventuellement en collant le lien YouTube.
 - Un historique garde la trace de qui a fait quoi.
@@ -253,50 +279,74 @@ déposée → en analyse → groupes à valider → en rendu → à approuver �
 - **Moteur de rendu :** ffmpeg natif, piloté par des gabarits de commandes générés depuis les modèles.
 - **Alignement des sources :** corrélation des formes d'onde (numpy, scipy).
 - **Détection parole/musique :** inaSpeechSegmenter ou équivalent.
-- **Transcription locale :** faster-whisper, avec horodatage au mot (indispensable pour les sous-titres des Shorts).
+- **Transcription locale, modèle léger :** faster-whisper avec une variante compacte ou distillée de Whisper (il en existe d'entraînées spécialement pour le français). On transcrit **une seule piste**, la piste maîtresse, et non les deux téléphones. Horodatage au mot pour les sous-titres des Shorts.
 - **Rédaction :** API d'un LLM pour les titres, les descriptions et le choix des extraits de Shorts. Seul du texte est envoyé, jamais l'audio.
 - **Sous-titres incrustés :** format ASS rendu par ffmpeg.
 - **File de tâches :** simple au départ (SQLite et un worker).
 - **Frontend :** application monopage légère (Svelte ou Vue). La frise de contrôle est le seul composant un peu riche.
 - **Déploiement :** `docker compose up`.
 
-### Dimensionnement (ordre de grandeur, à mesurer)
-- **Serveur :** 4 à 8 vCPU et 8 à 16 Go de RAM suffisent pour 5 à 20 fichiers par semaine, sans carte graphique.
-- **Transcription sur CPU** : c'est l'étape la plus lente. Selon le modèle, compter de quelques dizaines de minutes jusqu'à environ la durée de l'audio. C'est acceptable en tâche de fond ; si c'est trop lent, on prend un modèle plus léger ou on transcrit via une API.
-- **Stockage :** 1 heure d'audio de travail en WAV pèse environ 1 Go. Prévoir 100 à 200 Go, avec purge automatique des fichiers intermédiaires après l'export.
+### Tenir le délai de « quelques heures » pour un culte de 3 h
+Les tâches sont enchaînées de façon à ce que l'équipe n'attende jamais longtemps :
+
+| Étape | Durée estimée (à mesurer) | L'équipe peut… |
+|-------|---------------------------|----------------|
+| Analyse, alignement, détection parole/musique | quelques minutes | valider l'ordre et décider des trous |
+| Traitement audio de la piste maîtresse | quelques minutes | |
+| Rendu de la vidéo longue (image fixe ou onde) **en parallèle** de la transcription | de quelques minutes à plusieurs dizaines de minutes | |
+| Transcription (modèle léger, CPU) | le poste le plus long, de l'ordre d'une fraction de la durée de l'audio | |
+| Titre, description et Shorts proposés par l'IA | une à deux minutes | relire, choisir les Shorts, envoyer en approbation |
+| Rendu des Shorts | quelques minutes | |
+
+C'est **atteignable sur un VPS de 8 vCPU sans carte graphique**, à confirmer avec le prototype. Si ce n'est pas le cas, on prendra un modèle encore plus léger ou un serveur plus puissant.
+
+### Estimation du budget mensuel
+*Ordres de grandeur, à confirmer au moment de choisir l'hébergeur.*
+
+| Poste | Estimation | Remarque |
+|-------|-----------|----------|
+| VPS 8 vCPU, 16 Go de RAM | ~15 à 35 €/mois | Selon l'hébergeur (offres européennes à bas prix) |
+| Stockage supplémentaire (~200 Go) | ~5 à 15 €/mois | 3 h d'audio de travail pèsent environ 3 Go par téléphone ; purge automatique après l'export |
+| Transcription | 0 € | En local |
+| Rédaction IA (titres, descriptions, Shorts) | quelques €/mois | Environ 40 000 mots de transcription par culte de 3 h, quelques dizaines de centimes au plus par culte |
+| **Total** | **~20 à 50 €/mois** | |
 
 ### Modèle de données (esquisse)
 ```
-Organisation ─┬─ Utilisateur (rôle)
+Organisation ─┬─ Utilisateur (rôle : administrateur ou membre)
               ├─ Asset (type, fichier, tags, défaut ?)
-              ├─ Modèle (assets, profil audio, style visuel, gabarits de texte)
+              ├─ Modèle (assets, profil audio, règle des trous, style visuel, gabarits de texte)
               ├─ Intervenant (nom, fonction, photo)
               └─ Lot (un dépôt de fichiers)
-                    ├─ Fichier source (appareil détecté, date, durée, signature)
-                    └─ Vidéo (modèle, statut, titre, description)
-                          ├─ Segment (fichier, position sur la frise, début/fin, principal ou secours)
-                          ├─ Zone audio (parole ou musique)
-                          └─ Short (début, fin, titre, description, statut)
+                    ├─ Fichier source (téléphone détecté, date, durée, signature, position sur la frise)
+                    └─ Vidéo (modèle, statut, titre, description, commentaires d'approbation)
+                          ├─ Passage (début, fin, source retenue, parole ou musique)
+                          ├─ Trou (début, fin, couvert par l'autre téléphone ?, décision : combler ou couper)
+                          └─ Short (début, fin, texte des sous-titres, titre, description, statut)
 ```
 
 ---
 
 ## 11. Découpage en versions (à discuter)
 
-### Étape 0 : preuve de concept sur vos vrais fichiers (sans interface)
-Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Avant de construire quoi que ce soit, un script teste sur 2 ou 3 vrais événements :
-- [ ] la séparation par appareil et l'ordre sans dates ;
-- [ ] l'alignement enregistreur/téléphone ;
-- [ ] la détection parole/musique ;
-- [ ] la chaîne audio complète, en écoutant le résultat avant/après.
+### Étape 0 : preuve de concept sur de vrais fichiers (sans interface)
+Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Dès que les fichiers d'un ou deux vrais cultes sont disponibles (les deux téléphones), un script teste :
+- [ ] l'alignement des deux téléphones (le point le plus important) ;
+- [ ] la détection des trous et de leur couverture ;
+- [ ] la détection parole/musique et le choix de la meilleure source ;
+- [ ] la chaîne audio complète, en écoutant le résultat avant/après ;
+- [ ] la vitesse de la transcription avec un modèle léger sur un CPU de VPS.
+
+*En attendant les fichiers, on peut avancer sur la bibliothèque d'assets, les modèles, les comptes et le squelette de l'interface.*
 
 ### V0 : audios vers vidéos (le cœur)
-- [ ] Comptes, 3 rôles et circuit d'approbation
-- [ ] Bibliothèque d'assets et modèles
-- [ ] Dépôt multiple (WAV, MP3, M4A)
-- [ ] Regroupement, ordre et alignement des sources
-- [ ] Piste maîtresse : meilleure source et trous comblés
-- [ ] Frise de contrôle, « écouter la jonction »
+- [ ] Comptes, 2 rôles, approbation par l'administrateur
+- [ ] Bibliothèque d'assets (import du logo, de l'intro, de l'outro et de la charte existants) et modèles
+- [ ] Dépôt multiple (M4A, MP3, WAV)
+- [ ] Alignement des deux téléphones, ordre, séparation par culte
+- [ ] Cartes « trou » : écouter, puis combler ou couper
+- [ ] Piste maîtresse : meilleure source par passage
+- [ ] Frise de contrôle, « écouter le raccord »
 - [ ] Coupe du début et de la fin
 - [ ] Traitement audio parole/musique, −14 LUFS
 - [ ] Image fixe et forme d'onde
@@ -304,14 +354,13 @@ Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Avant de
 - [ ] Export MP4 et fiche à copier
 
 ### V1 : IA et rushes
-- [ ] Transcription locale en français
+- [ ] Transcription locale en français (modèle léger)
 - [ ] Titres, descriptions et tags rédigés par l'IA
-- [ ] Ordre renforcé par la transcription des jonctions
-- [ ] Rushes : assemblage, intro, outro, logo, bandeaux
+- [ ] Rushes 1080p : assemblage, intro, outro, logo, bandeaux
 
 ### V2 : Shorts
 - [ ] Extraits proposés par l'IA, validés par l'équipe
-- [ ] Rendu vertical avec sous-titres incrustés mot par mot
+- [ ] Correction du texte, puis rendu vertical avec sous-titres incrustés mot par mot
 - [ ] Titre et description propres à chaque Short
 
 ### Plus tard, si besoin
@@ -321,17 +370,20 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
 
 ## 12. Questions encore ouvertes
 
-1. **Des fichiers réels** : quelques noms de fichiers de l'enregistreur et du téléphone, leurs formats et la durée typique d'un enregistrement complet. Idéalement, **les fichiers d'un ou deux vrais événements** pour le prototype.
-2. **Les appareils** : quel modèle d'enregistreur et quel téléphone ? Où sont-ils placés dans la salle ? L'enregistreur est-il branché sur la table de mixage ?
-3. **Les rôles** proposés en [section 9](#9-équipe-rôles-et-validation) correspondent-ils à votre organisation ?
-4. **Les assets existants** : avez-vous déjà un logo, une intro, une outro, une charte graphique, ou faut-il les créer ?
-5. **Les rushes** : quelle caméra, quelle résolution ? Un export en 1080p suffit-il ?
-6. **Les Shorts** : combien par vidéo longue, de quelle durée ?
-7. **Le délai** : entre le dépôt et l'export, qu'est-ce qui est acceptable (le soir même, le lendemain) ? Cela dimensionne le serveur.
-8. **Le budget mensuel** acceptable (serveur et API IA) ?
+1. **Fichiers réels** : dès que possible, les fichiers d'un ou deux vrais cultes, **des deux téléphones**, pour l'étape 0. Pas dans le dépôt Git, trop lourd : un dossier Google Drive, par exemple.
+2. **Budget** : l'estimation de ~20 à 50 €/mois (section 10) te convient-elle ? As-tu un hébergeur en tête ?
+3. **Shorts** : combien par culte et de quelle durée ? Proposition par défaut : l'IA propose 3 à 5 extraits de 30 à 60 secondes, réglable dans le modèle.
+4. **Règle des trous par défaut** : « toujours demander », ou « combler automatiquement les trous courts » (moins de 2 minutes par exemple) ?
 
 ---
 
 ## 13. Notes de discussion
 
-- **04/12/2026, session 1** : réponses aux questions de cadrage, reportées en section 2. Les nouveautés majeures sont le double enregistrement enregistreur/téléphone (section 4, étape 3) et les cultes complets qui mêlent musique et parole (section 5).
+- **04/12/2026, session 1** : réponses aux questions de cadrage. Les nouveautés majeures sont le double enregistrement (section 4) et les cultes complets qui mêlent musique et parole (section 5).
+- **04/12/2026, session 2** :
+  - les deux sources sont des **téléphones** : un dans la salle, un près de l'orateur ;
+  - les coupures viennent d'**arrêts et de relances**, donc il y a de vrais trous, parfois voulus : d'où les cartes « combler / couper » ;
+  - choix de la **meilleure source par passage** (pupitre pour la parole, salle pour la musique) ;
+  - **2 rôles** avec approbation par l'administrateur ;
+  - les assets existent ; délai de **quelques heures** ; transcription locale avec un modèle léger ;
+  - **estimation du budget** ajoutée.
