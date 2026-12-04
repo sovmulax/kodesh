@@ -2,7 +2,7 @@
 
 Application web légère qui transforme les enregistrements des cultes en vidéos YouTube prêtes à publier : regroupement et alignement des audios des deux téléphones, son traité, habillage aux couleurs de l'organisation, titre et description proposés par l'IA, Shorts.
 
-La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BRAINSTORM.md).
+La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BRAINSTORM.md). Le chantier des vidéos animées (motion design) a son propre document : [BRAINSTORM-MOTION.md](BRAINSTORM-MOTION.md).
 
 ## Pile technique
 
