@@ -39,7 +39,7 @@ L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la mac
 | Noms de fichiers | Tous les styles : `Voice 001.m4a`, `20261201_093512.m4a`, `AUD-20261201-WA0003`, renommés à la main | Le nom aide parfois, mais on ne peut jamais compter dessus |
 | Regroupement | Aujourd'hui, **il faut écouter** pour savoir | Analyse du son lui-même |
 | Coupures | Quelqu'un **arrête puis relance** l'enregistrement | Il y a un **vrai trou** entre deux fichiers |
-| Raison des arrêts | **Les deux** : parfois pour sauter un passage à ne pas publier, parfois par accident | L'outil **propose** de combler chaque trou et l'équipe **décide** passage par passage |
+| Raison des arrêts | **Les deux** : parfois pour sauter un passage à ne pas publier, parfois par accident | Par défaut, l'outil **demande toujours** : une carte « Combler / Laisser couper » par trou |
 | Transfert | Copie directe **et** WhatsApp/Drive | Les dates sont parfois perdues |
 
 ### Rendu
@@ -48,7 +48,7 @@ L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la mac
 | Visuel des vidéos audio | Image fixe **ou** forme d'onde animée | Choix par modèle |
 | Rushes | Un fichier, ou plusieurs à assembler, filmés en **1080p** | Export en 1080p |
 | Extras | **Shorts** uniquement | Miniatures, chapitres et SRT ne sont pas demandés pour l'instant |
-| Shorts | L'IA propose, l'humain valide, **sous-titres incrustés toujours** | Transcription horodatée au mot |
+| Shorts | L'IA propose **3 à 5 extraits de 30 à 60 s** par culte, l'humain valide, **sous-titres incrustés toujours** | Transcription horodatée au mot |
 | Coupe manuelle | Début et fin seulement | Pas de timeline de montage |
 | Langue | Français uniquement | |
 
@@ -63,7 +63,7 @@ L'équipe ne monte pas : elle **choisit un modèle**, **vérifie** ce que la mac
 | Publication | **Export uniquement** | Pas d'API YouTube, donc pas de quota ni de connexion au compte |
 | Délai | **Quelques heures** entre le dépôt et l'export | Ordre des tâches optimisé, voir [section 10](#10-architecture-technique) |
 | IA | Transcription **en local avec un modèle léger** ; rédaction via une API | Gratuit et rapide, mais textes et sous-titres à relire davantage |
-| Budget | **À définir** | Estimation en [section 10](#estimation-du-budget-mensuel) |
+| Budget | **~20 à 50 €/mois validé** | Détail en [section 10](#estimation-du-budget-mensuel) |
 
 ---
 
@@ -135,7 +135,7 @@ Pour chaque trou d'un téléphone, trois cas :
 | **Aucun** téléphone ne couvre le passage | C'est sans doute un saut volontaire (les deux ont été arrêtés) : la coupure est gardée, avec un fondu court pour éviter un raccord brutal |
 | Le passage comblé contient de la musique ou une annonce | Il l'indique (« passage de musique », « parole ») pour aider à décider vite |
 
-Le modèle peut fixer un **choix par défaut** (« toujours proposer », « combler si moins de 2 minutes »…), mais la décision finale reste humaine.
+Règle retenue : **toujours demander**. Aucun trou n'est comblé sans décision humaine, pour qu'aucun passage privé ne soit publié par erreur.
 
 ### Étape 4 : construire la piste maîtresse (meilleure source par passage)
 Les deux téléphones ont des forces différentes :
@@ -195,7 +195,7 @@ Des mesures avant/après sont affichées (LUFS, crêtes), avec une alerte quand 
 
 ### Shorts
 - Format vertical 1080×1920, 3 minutes maximum (limite YouTube).
-- **L'IA propose** des passages forts à partir de la transcription : une idée complète, un début et une fin propres. **L'équipe valide** et ajuste le début et la fin.
+- **L'IA propose 3 à 5 extraits de 30 à 60 secondes** par culte, à partir de la transcription : une idée complète, un début et une fin propres. **L'équipe valide** et ajuste le début et la fin. Ces réglages restent modifiables dans le modèle.
 - **Sous-titres incrustés, toujours**, mot par mot, dans le style de la charte. Comme la transcription vient d'un modèle léger, l'écran du Short permet de **corriger le texte** avant le rendu.
 - Short issu d'un audio : fond vertical, forme d'onde, sous-titres et logo.
 - Short issu d'un rush : recadrage vertical (au centre ou sur une position choisie) et sous-titres.
@@ -220,7 +220,7 @@ Une seule chaîne, donc **une seule bibliothèque**, gérée par l'administrateu
 
 > **Modèle « Culte du dimanche »**
 > - Profil audio : culte complet (parole et musique détectées, meilleure source par passage)
-> - Trous : toujours proposer de combler
+> - Trous : toujours demander
 > - Visuel : forme d'onde sur `fond_dimanche.png`, logo en haut à droite
 > - Titre : `{Titre} | {Orateur} | Culte du {Date}`
 > - Description : `{Résumé IA}` et le bloc « Pied de description standard »
@@ -371,9 +371,7 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
 ## 12. Questions encore ouvertes
 
 1. **Fichiers réels** : dès que possible, les fichiers d'un ou deux vrais cultes, **des deux téléphones**, pour l'étape 0. Pas dans le dépôt Git, trop lourd : un dossier Google Drive, par exemple.
-2. **Budget** : l'estimation de ~20 à 50 €/mois (section 10) te convient-elle ? As-tu un hébergeur en tête ?
-3. **Shorts** : combien par culte et de quelle durée ? Proposition par défaut : l'IA propose 3 à 5 extraits de 30 à 60 secondes, réglable dans le modèle.
-4. **Règle des trous par défaut** : « toujours demander », ou « combler automatiquement les trous courts » (moins de 2 minutes par exemple) ?
+2. **Hébergeur** : à choisir dans l'enveloppe de ~20 à 50 €/mois.
 
 ---
 
@@ -387,3 +385,4 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
   - **2 rôles** avec approbation par l'administrateur ;
   - les assets existent ; délai de **quelques heures** ; transcription locale avec un modèle léger ;
   - **estimation du budget** ajoutée.
+- **04/12/2026, session 3** : budget de ~20 à 50 €/mois validé ; Shorts : 3 à 5 extraits de 30 à 60 s par culte ; trous : **toujours demander**.
