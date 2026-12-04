@@ -1,0 +1,20 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title }}{% endblock %}
+
+{# Une seule charte, claire : pas de thème sombre. #}
+{% block dark-mode-vars %}{% endblock %}
+
+{# Chargées dans extrahead, donc après toutes les feuilles de style propres à l'admin. #}
+{% block extrahead %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+<link rel="stylesheet" href="{% static 'css/admin.css' %}">
+{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}">Kodesh<span class="site-sub">Administration</span></a></div>
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

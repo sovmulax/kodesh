@@ -1,0 +1,320 @@
+/* L'administration Django aux couleurs de Kodesh (palette : tokens.css).
+   Chargée après les feuilles de style de l'admin, elle redéfinit leurs variables
+   puis ajuste les quelques éléments qui ne passent pas par une variable. */
+
+:root,
+html[data-theme="light"],
+html[data-theme="dark"] {
+  color-scheme: light;
+
+  --primary: var(--k-accent);
+  --secondary: var(--k-accent);
+  --accent: var(--k-accent);
+  --primary-fg: #fff;
+
+  --body-fg: var(--k-text);
+  --body-bg: var(--k-card);
+  --body-quiet-color: var(--k-muted);
+  --body-medium-color: var(--k-text-medium);
+  --body-loud-color: var(--k-text);
+
+  /* En-tête : blanc comme la barre de l'application (voir #header plus bas).
+     --header-bg colore aussi les barres de titre des blocs : bleu de la charte. */
+  --header-color: var(--k-text);
+  --header-branding-color: var(--k-text);
+  --header-bg: var(--k-accent);
+  --header-link-color: #fff;
+
+  --breadcrumbs-fg: var(--k-muted);
+  --breadcrumbs-link-fg: var(--k-accent);
+  --breadcrumbs-bg: var(--k-bg);
+
+  --link-fg: var(--k-accent);
+  --link-hover-color: var(--k-accent-dark);
+  --link-selected-fg: var(--k-accent-dark);
+
+  --hairline-color: var(--k-line);
+  --border-color: var(--k-border);
+
+  --error-fg: var(--k-danger);
+
+  --message-debug-bg: var(--k-neutral-soft);
+  --message-info-bg: var(--k-accent-soft);
+  --message-success-bg: var(--k-ok-soft);
+  --message-warning-bg: var(--k-warn-soft);
+  --message-error-bg: var(--k-danger-soft);
+
+  --darkened-bg: var(--k-bg);
+  --selected-bg: var(--k-neutral-soft);
+  --selected-row: var(--k-accent-soft);
+
+  --button-fg: #fff;
+  --button-bg: var(--k-accent);
+  --button-hover-bg: var(--k-accent-dark);
+  --default-button-bg: var(--k-accent);
+  --default-button-hover-bg: var(--k-accent-dark);
+  --close-button-bg: var(--k-muted);
+  --close-button-hover-bg: var(--k-text-medium);
+  --delete-button-bg: var(--k-danger);
+  --delete-button-hover-bg: var(--k-danger-dark);
+
+  --object-tools-fg: #fff;
+  --object-tools-bg: var(--k-accent);
+  --object-tools-hover-bg: var(--k-accent-dark);
+
+  --font-family-primary: var(--k-font);
+}
+
+/* Une seule charte, claire : le bouton de thème sombre n'a pas lieu d'être. */
+.theme-toggle {
+  display: none !important;
+}
+
+body {
+  background: var(--k-bg);
+}
+
+/* En-tête : même barre blanche que l'application. */
+#header {
+  background: var(--k-card);
+  color: var(--k-text);
+  border-bottom: 1px solid var(--k-line);
+  padding: 0.75rem 1.5rem;
+}
+
+#site-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+#header #site-name a:link,
+#header #site-name a:visited {
+  color: var(--k-text);
+  text-decoration: none;
+}
+
+#site-name .site-sub {
+  margin-inline-start: 0.6rem;
+  font-weight: 400;
+  font-size: 0.95rem;
+  color: var(--k-muted);
+}
+
+#user-tools,
+#logout-form button {
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--k-muted);
+}
+
+#header a:link,
+#header #user-tools a:visited,
+#logout-form button {
+  color: var(--k-accent);
+}
+
+#user-tools a,
+#logout-form button {
+  border-bottom: none;
+}
+
+#user-tools a:hover,
+#logout-form button:hover {
+  text-decoration: underline;
+}
+
+/* Fil d'Ariane discret, sur le fond de page. */
+div.breadcrumbs {
+  padding: 0.6rem 1.5rem;
+  border-bottom: 1px solid var(--k-line);
+  font-size: 0.875rem;
+}
+
+div.breadcrumbs a:link,
+div.breadcrumbs a:visited {
+  color: var(--k-accent);
+}
+
+/* Contenu : cartes blanches arrondies sur fond clair, comme dans l'application. */
+#content {
+  padding: 1.5rem;
+}
+
+#content h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--k-text);
+}
+
+.module {
+  background: var(--k-card);
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius);
+  overflow: hidden;
+}
+
+.module h2,
+.module caption,
+.inline-group h2 {
+  padding: 0.6rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.module h2 a:link,
+.module h2 a:visited,
+.module caption a:link,
+.module caption a:visited {
+  color: #fff;
+}
+
+fieldset.module {
+  margin-bottom: 1rem;
+}
+
+#changelist.module {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+}
+
+#changelist #toolbar,
+#changelist .actions,
+#changelist .paginator,
+#changelist .changelist-footer .paginator {
+  background: transparent;
+  border: none;
+  padding-left: 0;
+}
+
+#changelist .results,
+#changelist-filter {
+  background: var(--k-card);
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius);
+}
+
+#changelist .results {
+  overflow-x: auto;
+}
+
+#changelist-filter {
+  overflow: hidden;
+}
+
+#changelist-filter {
+  border-left: 1px solid var(--k-line);
+}
+
+#changelist-filter h2 {
+  background: var(--k-accent);
+  color: #fff;
+}
+
+thead th,
+tfoot td {
+  color: var(--k-muted);
+}
+
+/* Barre latérale de navigation. */
+#nav-sidebar,
+.toggle-nav-sidebar {
+  background: transparent;
+  border-right: none;
+}
+
+#nav-sidebar .current-app .section:link,
+#nav-sidebar .current-app .section:visited {
+  color: #fff;
+}
+
+#nav-filter {
+  border-radius: var(--k-radius-sm);
+}
+
+/* Boutons et champs. */
+.button,
+input[type="submit"],
+input[type="button"],
+.submit-row input,
+a.button {
+  border-radius: var(--k-radius-sm);
+  font-weight: 600;
+}
+
+.submit-row input.default {
+  text-transform: none;
+  font-weight: 600;
+}
+
+.submit-row {
+  background: var(--k-card);
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius);
+}
+
+.submit-row a.deletelink {
+  border-radius: var(--k-radius-sm);
+}
+
+input[type="text"],
+input[type="password"],
+input[type="email"],
+input[type="url"],
+input[type="number"],
+input[type="tel"],
+input[type="search"],
+textarea,
+select,
+.vTextField {
+  border: 1px solid var(--k-border);
+  border-radius: var(--k-radius-sm);
+  background: #fff;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--k-accent);
+  outline: 2px solid var(--k-accent-soft);
+}
+
+.object-tools a:link,
+.object-tools a:visited {
+  border-radius: var(--k-radius-sm);
+  padding: 0.35rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.object-tools a.addlink:link,
+.object-tools a.addlink:visited {
+  padding-right: 1.9rem;
+}
+
+ul.messagelist li {
+  border-radius: var(--k-radius-sm);
+  margin-bottom: 0.5rem;
+}
+
+/* Page de connexion : même carte que celle de l'application. */
+.login #container {
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius);
+  overflow: hidden;
+}
+
+.login #header {
+  padding: 1rem 1.5rem;
+}
+
+.login .submit-row {
+  background: transparent;
+  border: none;
+  padding: 1rem 0 0;
+}
