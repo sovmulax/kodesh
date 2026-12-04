@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load kodesh %}
+{% block title %}{{ batch }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ batch }}</h1>
+  <span class="muted">Modèle : {{ batch.template }} · déposé par {{ batch.created_by.get_full_name|default:batch.created_by.username }}</span>
+</div>
+
+{% partialdef status inline %}
+<section id="batch-status" class="card"
+  {% if batch.status == "uploaded" or batch.status == "analyzing" %}hx-get="{% url 'productions:batch_detail' batch.pk %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <h2>Analyse <span class="badge badge-{{ batch.status }}">{{ batch.get_status_display }}</span></h2>
+  {% if batch.status == "uploaded" or batch.status == "analyzing" %}
+    <p class="muted">Lecture des fichiers en cours… cette page se met à jour toute seule.</p>
+  {% elif batch.status == "error" %}
+    <pre class="error">{{ batch.error_message }}</pre>
+  {% else %}
+    <ul class="list">
+      {% for video in videos %}
+      <li><a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
+        <span class="badge badge-{{ video.status }}">{{ video.get_status_display }}</span></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+{% endpartialdef %}
+
+<section class="card">
+  <h2>Fichiers déposés</h2>
+  <table>
+    <thead><tr><th>Fichier</th><th>Durée</th><th>Format</th><th>Indice tiré du nom</th><th>Appareil</th></tr></thead>
+    <tbody>
+    {% for source in sources %}
+      <tr>
+        <td>{{ source.original_name }}{% if source.duplicate_of %} <span class="badge badge-error">doublon</span>{% endif %}</td>
+        <td>{{ source.duration_seconds|duration }}</td>
+        <td class="muted small">{{ source.codec|default:"—" }}{% if source.sample_rate %} · {{ source.sample_rate }} Hz{% endif %}{% if source.channels == 1 %} · mono{% elif source.channels == 2 %} · stéréo{% elif source.channels %} · {{ source.channels }} canaux{% endif %}</td>
+        <td class="small">
+          {% if source.name_recorded_at %}début {{ source.name_recorded_at|date:"j/m/Y H:i:s" }}
+          {% elif source.name_received_on %}reçu le {{ source.name_received_on|date:"j/m/Y" }} (WhatsApp n° {{ source.name_sequence }})
+          {% elif source.name_sequence %}n° {{ source.name_sequence }}
+          {% elif source.name_pattern %}aucun (renommé à la main)
+          {% else %}—{% endif %}
+        </td>
+        <td>{{ source.get_device_display }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">L'alignement des deux téléphones (ordre exact, trous, meilleure source) arrivera avec l'étape 0, dès que des enregistrements réels seront disponibles.</p>
+</section>
+{% endblock %}

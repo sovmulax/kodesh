@@ -1,0 +1,237 @@
+import mimetypes
+from pathlib import Path
+from urllib.parse import quote
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required, permission_required
+from django.core.exceptions import PermissionDenied, SuspiciousFileOperation
+from django.db import transaction
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.utils._os import safe_join
+from django.views.decorators.http import require_POST
+
+from ai import tasks as ai_tasks
+from processing.tasks import analyze_batch
+
+from . import workflow
+from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm
+from .models import Batch, Gap, Short, SourceFile, Video, VideoEvent
+
+DASHBOARD_COLUMNS = [
+    (Video.Status.TO_VALIDATE, "Les trous et l'ordre sont à vérifier."),
+    (Video.Status.SENT_BACK, "L'administrateur a demandé des corrections."),
+    (Video.Status.TO_APPROVE, "En attente de relecture par un administrateur."),
+    (Video.Status.APPROVED, "Prêtes à être mises en ligne dans YouTube Studio."),
+    (Video.Status.ANALYZING, ""),
+    (Video.Status.RENDERING, ""),
+    (Video.Status.ERROR, ""),
+]
+
+
+def _is_htmx(request):
+    return request.headers.get("HX-Request") == "true"
+
+
+@login_required
+def dashboard(request):
+    videos = Video.objects.select_related("template", "speaker").exclude(status=Video.Status.PUBLISHED)
+    by_status = {}
+    for video in videos:
+        by_status.setdefault(video.status, []).append(video)
+    columns = [
+        {"status": status, "label": Video.Status(status).label, "help": help_text, "videos": by_status.get(status, [])}
+        for status, help_text in DASHBOARD_COLUMNS
+        if by_status.get(status) or help_text
+    ]
+    context = {
+        "columns": columns,
+        "batches": Batch.objects.exclude(status=Batch.Status.ANALYZED).select_related("template")[:10],
+        "published": Video.objects.filter(status=Video.Status.PUBLISHED).order_by("-updated_at")[:10],
+    }
+    return render(request, "productions/dashboard.html", context)
+
+
+@login_required
+@permission_required("productions.add_batch", raise_exception=True)
+def batch_create(request):
+    form = BatchUploadForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            batch = Batch.objects.create(
+                template=form.cleaned_data["template"], label=form.cleaned_data["label"], created_by=request.user
+            )
+            for uploaded in form.cleaned_data["files"]:
+                SourceFile.objects.create(
+                    batch=batch, file=uploaded, original_name=uploaded.name, size_bytes=uploaded.size
+                )
+            transaction.on_commit(lambda: analyze_batch.delay(batch.pk))
+        messages.success(request, f"{batch.sources.count()} fichier(s) déposé(s). L'analyse démarre.")
+        return redirect("productions:batch_detail", pk=batch.pk)
+    return render(request, "productions/batch_form.html", {"form": form})
+
+
+@login_required
+def batch_detail(request, pk):
+    batch = get_object_or_404(Batch.objects.select_related("template", "created_by"), pk=pk)
+    context = {"batch": batch, "sources": batch.sources.all(), "videos": batch.videos.all()}
+    template = "productions/batch_detail.html#status" if _is_htmx(request) else "productions/batch_detail.html"
+    return render(request, template, context)
+
+
+def _video_context(request, video, **extra):
+    user = request.user
+    context = {
+        "video": video,
+        "form": VideoInfoForm(instance=video),
+        "gaps": video.gaps.select_related("covered_by", "decided_by"),
+        "shorts": video.shorts.all(),
+        "events": video.events.select_related("user")[:30],
+        "sources": video.batch.sources.all(),
+        "can_edit": video.is_editable and user.has_perm(workflow.EDIT_PERMISSION),
+        "can_approve": video.status == Video.Status.TO_APPROVE and user.has_perm(workflow.APPROVE_PERMISSION),
+        "can_resubmit": video.status == Video.Status.SENT_BACK and bool(video.output),
+        "can_publish": video.status == Video.Status.APPROVED and user.has_perm(workflow.EDIT_PERMISSION),
+        "pending_gaps": video.pending_gaps().count(),
+        "send_back_form": SendBackForm(),
+        "publish_form": PublishForm(),
+    }
+    context.update(extra)
+    return context
+
+
+@login_required
+def video_detail(request, pk):
+    video = get_object_or_404(Video.objects.select_related("template", "speaker", "batch"), pk=pk)
+    return render(request, "productions/video_detail.html", _video_context(request, video))
+
+
+@login_required
+@require_POST
+def video_update(request, pk):
+    video = get_object_or_404(Video, pk=pk)
+    if not request.user.has_perm(workflow.EDIT_PERMISSION):
+        raise PermissionDenied
+    if not video.is_editable:
+        messages.error(request, "Cette vidéo n'est plus modifiable.")
+        return redirect("productions:video_detail", pk=video.pk)
+    form = VideoInfoForm(request.POST, instance=video)
+    if form.is_valid():
+        form.save()
+        if form.changed_data:
+            workflow.log(video, VideoEvent.Action.EDITED, user=request.user, comment=", ".join(form.changed_data))
+        messages.success(request, "Informations enregistrées.")
+        return redirect("productions:video_detail", pk=video.pk)
+    return render(request, "productions/video_detail.html", _video_context(request, video, form=form), status=400)
+
+
+@login_required
+@require_POST
+def gap_decide(request, pk):
+    gap = get_object_or_404(Gap.objects.select_related("video", "covered_by"), pk=pk)
+    error = ""
+    try:
+        workflow.decide_gap(gap, request.POST.get("decision", ""), user=request.user)
+    except workflow.WorkflowError as exc:
+        error = str(exc)
+    gap.refresh_from_db()
+    context = {
+        "gap": gap,
+        "gap_error": error,
+        "can_edit": gap.video.is_editable,
+        "pending_gaps": gap.video.pending_gaps().count(),
+        "oob": True,
+    }
+    if _is_htmx(request):
+        # La carte du trou, plus le compteur du bloc « Actions » (échange hors cible).
+        html = render_to_string("productions/video_detail.html#gap", context, request) + render_to_string(
+            "productions/video_detail.html#pending", context, request
+        )
+        return HttpResponse(html)
+    if error:
+        messages.error(request, error)
+    return redirect("productions:video_detail", pk=gap.video_id)
+
+
+@login_required
+@require_POST
+def video_action(request, pk, action):
+    video = get_object_or_404(Video, pk=pk)
+    try:
+        if action == "approve":
+            workflow.approve(video, user=request.user)
+            messages.success(request, "Vidéo approuvée : elle peut être téléchargée et mise en ligne.")
+        elif action == "send_back":
+            form = SendBackForm(request.POST)
+            workflow.send_back(video, user=request.user, comment=form.data.get("comment", ""))
+            messages.success(request, "Vidéo renvoyée avec votre commentaire.")
+        elif action == "resubmit":
+            workflow.resubmit(video, user=request.user)
+            messages.success(request, "Vidéo renvoyée en approbation.")
+        elif action == "publish":
+            form = PublishForm(request.POST)
+            url = form.cleaned_data["youtube_url"] if form.is_valid() else ""
+            workflow.mark_published(video, user=request.user, youtube_url=url)
+            messages.success(request, "Vidéo marquée comme publiée.")
+        else:
+            raise Http404
+    except workflow.WorkflowError as exc:
+        messages.error(request, str(exc))
+    return redirect("productions:video_detail", pk=video.pk)
+
+
+@login_required
+@require_POST
+def video_ai(request, pk, kind):
+    video = get_object_or_404(Video, pk=pk)
+    if not request.user.has_perm(workflow.EDIT_PERMISSION):
+        raise PermissionDenied
+    task = {"metadata": ai_tasks.generate_metadata, "shorts": ai_tasks.propose_shorts}.get(kind)
+    if task is None:
+        raise Http404
+    if not video.transcript.strip():
+        messages.error(request, "La transcription n'est pas encore disponible.")
+    elif not video.is_editable:
+        messages.error(request, "Cette vidéo n'est plus modifiable.")
+    else:
+        user_id = request.user.pk
+        transaction.on_commit(lambda: task.delay(video.pk, user_id))
+        messages.info(request, "L'IA travaille. Rechargez la page dans une minute ; l'historique indiquera le résultat.")
+    return redirect("productions:video_detail", pk=video.pk)
+
+
+@login_required
+@require_POST
+def short_update(request, pk):
+    short = get_object_or_404(Short.objects.select_related("video"), pk=pk)
+    if not request.user.has_perm("productions.change_short") or not short.video.is_editable:
+        raise PermissionDenied
+    status = request.POST.get("status")
+    if status in (Short.Status.ACCEPTED, Short.Status.REJECTED, Short.Status.PROPOSED):
+        short.status = status
+    if "subtitle_text" in request.POST:
+        short.subtitle_text = request.POST["subtitle_text"].strip()
+    short.save(update_fields=["status", "subtitle_text"])
+    context = {"short": short, "can_edit": True}
+    if _is_htmx(request):
+        return render(request, "productions/video_detail.html#short", context)
+    return redirect("productions:video_detail", pk=short.video_id)
+
+
+@login_required
+def protected_media(request, path):
+    """Les fichiers déposés ne sont jamais publics : il faut être connecté pour les télécharger."""
+    try:
+        full_path = Path(safe_join(settings.MEDIA_ROOT, path))
+    except SuspiciousFileOperation as exc:  # chemin hors de MEDIA_ROOT
+        raise Http404 from exc
+    if not full_path.is_file():
+        raise Http404
+    if settings.MEDIA_USE_X_ACCEL:
+        response = HttpResponse()
+        response["Content-Type"] = mimetypes.guess_type(full_path.name)[0] or "application/octet-stream"
+        response["X-Accel-Redirect"] = settings.MEDIA_X_ACCEL_PREFIX + quote(path)
+        return response
+    return FileResponse(full_path.open("rb"))

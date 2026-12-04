@@ -429,3 +429,4 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
   - **estimation du budget** ajoutée.
 - **04/12/2026, session 3** : budget de ~20 à 50 €/mois validé ; Shorts : 3 à 5 extraits de 30 à 60 s par culte ; trous : **toujours demander**.
 - **04/12/2026, session 4** : choix techniques : **Django** (admin comme back-office, templates et HTMX, Celery et Redis pour les tâches longues) et **OpenRouter** pour l'IA de rédaction ; la transcription reste locale.
+- **04/12/2026, session 5** : squelette du projet Django en place (voir le [README](README.md)) : rôles et approbation, bibliothèque et modèles dans l'admin, dépôt et lecture des indices, écran vidéo avec HTMX, client OpenRouter. L'alignement des téléphones et les rendus attendent de vrais enregistrements (étape 0).

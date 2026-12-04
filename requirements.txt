@@ -1,0 +1,7 @@
+# Application web et worker (base commune)
+django~=6.1
+celery[redis]~=5.7
+httpx~=0.29
+psycopg[binary]~=3.2
+whitenoise~=6.9
+gunicorn~=23.0

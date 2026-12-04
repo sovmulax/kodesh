@@ -1,0 +1,294 @@
+"""Le travail de production : dépôts, fichiers sources, vidéos et leur cycle de vie."""
+import uuid
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from library.models import ProductionTemplate, Speaker
+
+YOUTUBE_TITLE_MAX = 100
+YOUTUBE_DESCRIPTION_MAX = 5000
+YOUTUBE_TAGS_MAX = 500
+SHORT_MAX_SECONDS = 180
+
+
+def source_upload_to(instance, filename):
+    # Un dossier par lot ; le nom d'origine est gardé dans `original_name`.
+    return f"sources/{instance.batch_id}/{uuid.uuid4().hex}_{filename}"
+
+
+class Batch(models.Model):
+    """Un dépôt : les fichiers d'un ou plusieurs cultes, envoyés ensemble."""
+
+    class Status(models.TextChoices):
+        UPLOADED = "uploaded", "Déposé"
+        ANALYZING = "analyzing", "En analyse"
+        ANALYZED = "analyzed", "Analysé"
+        ERROR = "error", "Erreur"
+
+    label = models.CharField("libellé", max_length=150, blank=True)
+    template = models.ForeignKey(ProductionTemplate, verbose_name="modèle", on_delete=models.PROTECT)
+    status = models.CharField("statut", max_length=16, choices=Status.choices, default=Status.UPLOADED)
+    error_message = models.TextField("erreur", blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="déposé par", on_delete=models.PROTECT, related_name="batches"
+    )
+    created_at = models.DateTimeField("déposé le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "dépôt"
+        verbose_name_plural = "dépôts"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.label or f"Dépôt du {self.created_at:%d/%m/%Y %H:%M}"
+
+
+class SourceFile(models.Model):
+    """Un fichier audio déposé, avec ce que l'analyse en a appris."""
+
+    class Device(models.TextChoices):
+        UNKNOWN = "unknown", "Inconnu"
+        ROOM = "room", "Téléphone de salle"
+        PULPIT = "pulpit", "Téléphone pupitre"
+
+    batch = models.ForeignKey(Batch, verbose_name="dépôt", on_delete=models.CASCADE, related_name="sources")
+    file = models.FileField("fichier", upload_to=source_upload_to, max_length=255)
+    original_name = models.CharField("nom d'origine", max_length=255)
+    size_bytes = models.BigIntegerField("taille (octets)", default=0)
+    sha256 = models.CharField("empreinte SHA-256", max_length=64, blank=True, db_index=True)
+
+    # Lu par ffprobe
+    duration_seconds = models.FloatField("durée (s)", null=True, blank=True)
+    codec = models.CharField("codec", max_length=32, blank=True)
+    sample_rate = models.PositiveIntegerField("fréquence d'échantillonnage", null=True, blank=True)
+    channels = models.PositiveSmallIntegerField("canaux", null=True, blank=True)
+    bit_rate = models.PositiveIntegerField("débit (bit/s)", null=True, blank=True)
+    tag_creation_time = models.DateTimeField("date d'enregistrement (métadonnées)", null=True, blank=True)
+
+    # Lu dans le nom du fichier (voir processing.filename_hints)
+    name_pattern = models.CharField("style de nom", max_length=32, blank=True)
+    name_recorded_at = models.DateTimeField("début d'après le nom", null=True, blank=True)
+    name_received_on = models.DateField("reçu le (WhatsApp)", null=True, blank=True)
+    name_sequence = models.PositiveIntegerField("numéro dans le nom", null=True, blank=True)
+
+    # Rempli par l'alignement (étape 0 du projet)
+    device = models.CharField("appareil", max_length=16, choices=Device.choices, default=Device.UNKNOWN)
+    timeline_offset = models.FloatField("position sur la frise (s)", null=True, blank=True)
+    duplicate_of = models.ForeignKey(
+        "self", verbose_name="doublon de", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    analyzed_at = models.DateTimeField("analysé le", null=True, blank=True)
+    created_at = models.DateTimeField("déposé le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "fichier source"
+        verbose_name_plural = "fichiers sources"
+        ordering = ["batch", "created_at"]
+
+    def __str__(self):
+        return self.original_name
+
+
+class Video(models.Model):
+    """Une vidéo à produire. Son statut suit le circuit décrit dans `productions.workflow`."""
+
+    class Status(models.TextChoices):
+        ANALYZING = "analyzing", "En analyse"
+        TO_VALIDATE = "to_validate", "À valider"
+        RENDERING = "rendering", "En rendu"
+        TO_APPROVE = "to_approve", "À approuver"
+        SENT_BACK = "sent_back", "Renvoyée"
+        APPROVED = "approved", "Approuvée"
+        PUBLISHED = "published", "Publiée"
+        ERROR = "error", "Erreur"
+
+    EDITABLE_STATUSES = {Status.TO_VALIDATE, Status.SENT_BACK, Status.TO_APPROVE}
+
+    batch = models.ForeignKey(Batch, verbose_name="dépôt", on_delete=models.CASCADE, related_name="videos")
+    template = models.ForeignKey(ProductionTemplate, verbose_name="modèle", on_delete=models.PROTECT)
+    status = models.CharField("statut", max_length=16, choices=Status.choices, default=Status.ANALYZING)
+    error_message = models.TextField("erreur", blank=True)
+
+    # Contexte saisi par l'équipe
+    speaker = models.ForeignKey(
+        Speaker, verbose_name="orateur", null=True, blank=True, on_delete=models.SET_NULL, related_name="videos"
+    )
+    event_date = models.DateField("date du culte", null=True, blank=True)
+    subject = models.CharField(
+        "titre court / sujet", max_length=150, blank=True, help_text="Remplit {titre} dans le gabarit du modèle."
+    )
+
+    # Métadonnées YouTube
+    title = models.CharField("titre", max_length=YOUTUBE_TITLE_MAX, blank=True)
+    description = models.TextField("description", max_length=YOUTUBE_DESCRIPTION_MAX, blank=True)
+    tags = models.CharField("tags", max_length=YOUTUBE_TAGS_MAX, blank=True, help_text="Séparés par des virgules.")
+
+    # Coupe du début et de la fin (secondes sur la piste maîtresse)
+    trim_start = models.FloatField("coupe au début (s)", default=0)
+    trim_end = models.FloatField("coupe à la fin (s)", null=True, blank=True)
+
+    # Produits par le pipeline
+    master_audio = models.FileField("piste maîtresse", upload_to="masters/", blank=True, max_length=255)
+    output = models.FileField("vidéo rendue", upload_to="renders/", blank=True, max_length=255)
+    transcript = models.TextField("transcription", blank=True)
+    transcript_segments = models.JSONField(
+        "segments de transcription", default=list, blank=True,
+        help_text="Liste de {start, end, text, words} produite par la transcription.",
+    )
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="créée par", null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="approuvée par", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+",
+    )
+    approved_at = models.DateTimeField("approuvée le", null=True, blank=True)
+    youtube_url = models.URLField("lien YouTube", blank=True)
+    created_at = models.DateTimeField("créée le", auto_now_add=True)
+    updated_at = models.DateTimeField("modifiée le", auto_now=True)
+
+    class Meta:
+        verbose_name = "vidéo"
+        verbose_name_plural = "vidéos"
+        ordering = ["-created_at"]
+        permissions = [("approve_video", "Peut approuver ou renvoyer une vidéo")]
+
+    def __str__(self):
+        return self.title or self.subject or f"Vidéo n° {self.pk}"
+
+    @property
+    def is_editable(self):
+        return self.status in self.EDITABLE_STATUSES
+
+    def pending_gaps(self):
+        return self.gaps.filter(decision=Gap.Decision.PENDING)
+
+    def tag_list(self):
+        return [tag.strip() for tag in self.tags.split(",") if tag.strip()]
+
+    def clean(self):
+        if self.trim_end is not None and self.trim_end <= self.trim_start:
+            raise ValidationError({"trim_end": "La coupe de fin doit être après la coupe de début."})
+
+
+class Passage(models.Model):
+    """Un morceau de la piste maîtresse : quelle source, parole ou musique."""
+
+    class Kind(models.TextChoices):
+        SPEECH = "speech", "Parole"
+        MUSIC = "music", "Musique"
+        OTHER = "other", "Autre"
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="passages")
+    start = models.FloatField("début (s)")
+    end = models.FloatField("fin (s)")
+    source = models.ForeignKey(SourceFile, verbose_name="source retenue", on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField("contenu", max_length=16, choices=Kind.choices, default=Kind.OTHER)
+
+    class Meta:
+        verbose_name = "passage"
+        verbose_name_plural = "passages"
+        ordering = ["video", "start"]
+
+
+class Gap(models.Model):
+    """Un trou dans l'enregistrement principal. L'équipe décide de le combler ou non."""
+
+    class Decision(models.TextChoices):
+        PENDING = "pending", "À décider"
+        FILL = "fill", "Combler"
+        CUT = "cut", "Laisser couper"
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="gaps")
+    start = models.FloatField("début (s)")
+    end = models.FloatField("fin (s)")
+    covered_by = models.ForeignKey(
+        SourceFile, verbose_name="couvert par", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    content_hint = models.CharField(
+        "contenu du passage manquant", max_length=16, choices=Passage.Kind.choices, default=Passage.Kind.OTHER
+    )
+    decision = models.CharField("décision", max_length=16, choices=Decision.choices, default=Decision.PENDING)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="décidé par", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+",
+    )
+    decided_at = models.DateTimeField("décidé le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "trou"
+        verbose_name_plural = "trous"
+        ordering = ["video", "start"]
+
+    @property
+    def duration(self):
+        return self.end - self.start
+
+
+class Short(models.Model):
+    """Un extrait vertical proposé par l'IA, validé par l'équipe."""
+
+    class Status(models.TextChoices):
+        PROPOSED = "proposed", "Proposé"
+        ACCEPTED = "accepted", "Retenu"
+        REJECTED = "rejected", "Écarté"
+        RENDERED = "rendered", "Rendu"
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="shorts")
+    start = models.FloatField("début (s)")
+    end = models.FloatField("fin (s)")
+    reason = models.TextField("pourquoi cet extrait", blank=True)
+    title = models.CharField("titre", max_length=YOUTUBE_TITLE_MAX, blank=True)
+    description = models.TextField("description", blank=True)
+    subtitle_text = models.TextField("texte des sous-titres", blank=True, help_text="Corrigeable avant le rendu.")
+    status = models.CharField("statut", max_length=16, choices=Status.choices, default=Status.PROPOSED)
+    output = models.FileField("Short rendu", upload_to="shorts/", blank=True, max_length=255)
+    created_at = models.DateTimeField("créé le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Short"
+        verbose_name_plural = "Shorts"
+        ordering = ["video", "start"]
+
+    @property
+    def duration(self):
+        return self.end - self.start
+
+    def clean(self):
+        if self.end <= self.start:
+            raise ValidationError("La fin doit être après le début.")
+        if self.duration > SHORT_MAX_SECONDS:
+            raise ValidationError("YouTube limite les Shorts à 3 minutes.")
+
+
+class VideoEvent(models.Model):
+    """Historique : qui a fait quoi sur une vidéo."""
+
+    class Action(models.TextChoices):
+        CREATED = "created", "Création"
+        EDITED = "edited", "Modification des informations"
+        GAP_DECIDED = "gap_decided", "Décision sur un trou"
+        AI_GENERATED = "ai_generated", "Proposition de l'IA"
+        AI_FAILED = "ai_failed", "Échec de l'IA"
+        RENDER_STARTED = "render_started", "Rendu lancé"
+        RENDER_FINISHED = "render_finished", "Rendu terminé"
+        RENDER_FAILED = "render_failed", "Échec du rendu"
+        SUBMITTED = "submitted", "Envoyée en approbation"
+        APPROVED = "approved", "Approuvée"
+        SENT_BACK = "sent_back", "Renvoyée"
+        PUBLISHED = "published", "Marquée publiée"
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="events")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    action = models.CharField("action", max_length=32, choices=Action.choices)
+    comment = models.TextField("commentaire", blank=True)
+    created_at = models.DateTimeField("le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "événement"
+        verbose_name_plural = "historique"
+        ordering = ["-created_at", "-pk"]

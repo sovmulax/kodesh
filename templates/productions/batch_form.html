@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Nouveau dépôt{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Déposer des audios</h1>
+  <p class="muted">Déposez ensemble tous les fichiers d'un culte, des deux téléphones, dans n'importe quel ordre : l'outil les remet en ordre.</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Déposer et analyser</button>
+  </form>
+</section>
+{% endblock %}

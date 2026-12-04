@@ -1,0 +1,3 @@
+# Worker : base commune + transcription locale
+-r requirements.txt
+faster-whisper~=1.1

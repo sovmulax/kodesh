@@ -1,0 +1,17 @@
+from django.contrib import admin
+from django.contrib.auth import views as auth_views
+from django.urls import include, path
+
+from productions.views import protected_media
+
+admin.site.site_header = "Kodesh : administration"
+admin.site.site_title = "Kodesh"
+admin.site.index_title = "Bibliothèque, modèles et comptes"
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("connexion/", auth_views.LoginView.as_view(), name="login"),
+    path("deconnexion/", auth_views.LogoutView.as_view(), name="logout"),
+    path("media/<path:path>", protected_media, name="protected_media"),
+    path("", include("productions.urls")),
+]
