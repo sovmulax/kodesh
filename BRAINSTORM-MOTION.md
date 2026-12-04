@@ -25,12 +25,15 @@ L'équipe ne fait pas de motion design. Elle **choisit un modèle animé**, **re
 | Sujet | Décision | Conséquence pour l'outil |
 |-------|----------|--------------------------|
 | Vidéos | Les quatre : **citation avec la voix** (A), **verset** (B), **résumé du message** (C), **titre animé YouTube** (D) | Un seul moteur, quatre familles de modèles ; voir [section 4](#4-les-vidéos) |
-| Point de départ | Un **culte déposé**, et aussi une **saisie libre** (annonce, événement, fête, verset de la semaine) | Un nouvel écran « Nouvelle vidéo animée », sans dépôt d'audio |
+| Point de départ | Un **culte déposé**, et aussi une **saisie libre** : **fêtes**, **événements**, **verset de la semaine** | Un nouvel écran « Nouvelle vidéo animée », sans dépôt d'audio ; voir [section 6](#6-place-dans-le-circuit) |
 | Formats | **Vertical 9:16** et **carré 1:1** pour les vidéos à partager ; le titre animé (D) en **16:9** seulement, puisqu'il ouvre la vidéo YouTube | Chaque modèle sait se mettre en page dans les deux formats |
-| Modèles | **Kodesh les fournit**, aux couleurs de la charte | Modèles HTML et CSS, modifiables ensuite par quiconque connaît le web ; voir [section 5](#5-comment-fabriquer-lanimation) |
+| Modèles | **Kodesh les fournit** | Modèles HTML et CSS, modifiables ensuite par quiconque connaît le web ; voir [section 5](#5-comment-fabriquer-lanimation) |
+| Charte | **Configurée dans l'application** par l'administrateur : couleurs, polices, logos | Les modèles ne contiennent aucune couleur ni police en dur ; une charte sobre par défaut en attendant |
+| Ambiance | **Sobre et élégante** : fondus lents, beaucoup d'espace, titres raffinés | Règles d'animation communes à tous les modèles ; voir [section 5](#ambiance--sobre-et-élégante) |
 | Bible | **Louis Segond 1910** (domaine public), intégrée | Le texte des versets se remplit tout seul à partir des références trouvées |
-| Musique | **Bibliothèque libre de droits**, morceaux téléchargés une fois et rangés dans Kodesh | Licence et crédit notés pour chaque morceau |
-| Images | **Images générées par IA, scènes comprises** | Génération, validation humaine et réutilisation ; règles à fixer, voir [section 7](#7-images-générées-par-ia) |
+| Musique | **Pixabay Music**, morceaux téléchargés une fois et rangés dans Kodesh | Justificatif de licence gardé pour chaque morceau ; voir [section 8](#8-bible-musique-polices--droits-et-précautions) |
+| Images | **Images générées par IA, scènes comprises** : Jésus et les personnages bibliques **sans visage détaillé**, style **peinture ou illustration** | Génération via OpenRouter, validation humaine, réutilisation ; voir [section 7](#7-images-générées-par-ia) |
+| Orateurs invités | **Pas d'accord à demander** pour diffuser des extraits de leur voix | Aucune restriction par orateur |
 
 ---
 
@@ -47,9 +50,9 @@ L'équipe ne fait pas de motion design. Elle **choisit un modèle animé**, **re
 
 **Ce qui manque encore :**
 - le **texte de la Segond 1910** dans Kodesh ;
-- la **charte** sous une forme exploitable : couleurs, polices, logos ;
-- les **musiques** et leurs licences ;
-- un **générateur d'images**, et les règles qui l'encadrent.
+- la **charte** dans l'application : couleurs, polices, logos ;
+- les **musiques** et leurs justificatifs ;
+- le **générateur d'images** et sa consigne.
 
 ---
 
@@ -61,9 +64,9 @@ L'équipe ne fait pas de motion design. Elle **choisit un modèle animé**, **re
 | **B** | **Verset** | Référence et texte du verset (Segond 1910) en typographie animée, sur une image, avec musique | 10 à 20 s | 9:16, 1:1 | Culte ou saisie libre |
 | **C** | **Résumé du message** | 3 à 5 idées clés en scènes successives : thème, verset, idées, appel ; musique, un ou deux extraits de voix | 45 à 90 s | 9:16, 1:1 | Culte |
 | **D** | **Titre animé** | Thème, orateur et date, juste après l'intro de l'église | 5 à 8 s | 16:9 | Culte |
-| **E** | **Annonce** | Prochain culte (thème, orateur, date, heure), événement, fête | 10 à 20 s | 9:16, 1:1 | Saisie libre |
+| **E** | **Annonce** | Événement ou fête : titre, dates, horaires, lieu, message | 10 à 20 s | 9:16, 1:1 | Saisie libre |
 
-L'annonce (E) découle du choix « saisie libre ». Le titre animé (D) se rend comme un clip à part tant que le rendu des vidéos longues n'existe pas ; il sera inséré automatiquement après l'intro quand il existera (après l'étape 0).
+L'annonce (E) découle du choix « saisie libre » ; l'annonce du prochain culte n'est pas demandée. Le titre animé (D) se rend comme un clip à part tant que le rendu des vidéos longues n'existe pas ; il sera inséré automatiquement après l'intro quand il existera (après l'étape 0).
 
 ---
 
@@ -94,7 +97,23 @@ Rappel des contraintes : un VPS **sans carte graphique**, **20 à 50 €/mois**,
 - **Texte au rythme de la voix** (vidéo A). Le modèle reçoit la liste des mots avec leurs instants, tirés de la transcription. Le texte corrigé par l'équipe garde les instants des mots d'origine.
 - **File de tâches dédiée.** Une file Celery « motion », une vidéo à la fois, pour ne jamais ralentir le rendu des cultes.
 - **Aperçu.** Dans l'écran de validation, la même page joue l'animation en direct : on relit sans attendre de rendu.
-- **Charte.** Couleurs, polices et logos viennent de la bibliothèque. Les modèles n'utilisent que des variables (couleur principale, couleur d'accent, police des titres, police du texte).
+- **Charte.** Une page « Charte » de l'admin réunit :
+  - les couleurs : principale, accent, texte, fond ;
+  - les polices des titres et du texte, choisies parmi les assets « Police » ;
+  - les logos clair et sombre ;
+  - un aperçu d'un modèle avec ces réglages.
+
+  Les modèles n'utilisent que ces variables. Une charte sobre par défaut permet de tout essayer avant que l'administrateur ne la règle.
+
+### Ambiance : sobre et élégante
+
+Règles communes à tous les modèles :
+- **mouvements lents et doux** : fondus, glissements courts, courbes d'accélération douces ; pas de rebond, pas de secousse ;
+- **beaucoup d'espace** : une idée par écran, texte centré ou aligné sur une marge généreuse ;
+- **typographie soignée** : titres raffinés (par exemple une police à empattements), texte courant très lisible ; guillemets et espaces insécables à la française ;
+- **deux couleurs au plus** en plus du fond, prises dans la charte ;
+- **image de fond calme** : zoom très lent, voile sombre ou clair pour que le texte reste lisible ;
+- **temps de lecture garanti** : chaque texte reste à l'écran au moins 1 s plus 0,4 s par mot.
 
 **Ordre de grandeur, à mesurer :** 30 s à 30 images par seconde font 900 images. À quelques dizaines de millisecondes par capture, on compte une à quelques minutes par vidéo sur le VPS prévu, deux fois plus pour les deux formats.
 
@@ -117,34 +136,41 @@ Rappel des contraintes : un VPS **sans carte graphique**, **20 à 50 €/mois**,
 - L'**IA simulée** apprend les mêmes tâches et fournit des images de remplacement (dégradés aux couleurs de la charte, avec le thème écrit dessus), pour développer et faire des démonstrations sans clé.
 
 ### Saisie libre
-- Un écran « Nouvelle vidéo animée » :
-  - choisir le modèle (verset ou annonce) ;
-  - remplir quelques champs : référence, ou titre, date, heure, lieu, orateur ;
-  - choisir ou générer une image ;
-  - regarder l'aperçu, rendre.
+- Un écran « Nouvelle vidéo animée » ; on choisit le type, on remplit quelques champs, on choisit ou génère une image, on regarde l'aperçu, on rend :
+
+| Type | Champs | Proposé par Kodesh |
+|------|--------|--------------------|
+| **Verset de la semaine** | Référence | Texte (Segond 1910), image |
+| **Fête** (Noël, Pâques, Pentecôte…) | Fête, message, horaires des cultes spéciaux, lieu | Verset de circonstance, message, image |
+| **Événement** (conférence, concert, baptême, retraite…) | Titre, dates et heures, lieu, courte présentation, inscription (lien ou téléphone) | Phrase d'accroche, image |
+
 - Même circuit d'approbation que le reste.
 
 ---
 
 ## 7. Images générées par IA
 
-**Décision :** oui, scènes comprises.
+**Décision :** oui, scènes comprises ; Jésus et les personnages bibliques **sans visage détaillé** ; style **peinture ou illustration**.
 
 ### Circuit proposé
 1. L'IA de rédaction écrit une **description de l'image** à partir du thème et du verset.
-2. Un modèle de génération d'images produit 2 ou 3 propositions. OpenRouter propose des modèles qui génèrent des images ; à confirmer au moment de choisir le modèle.
+2. Un modèle de génération d'images produit 2 ou 3 propositions. OpenRouter génère aussi des images : même clé, même suivi des coûts, modèle à choisir à l'étape M2.
 3. **Un membre choisit** une image, ou en redemande ; rien n'est utilisé sans validation humaine.
 4. L'image retenue rejoint la **bibliothèque**, étiquetée par thème et par verset. Elle reste réutilisable, ce qui limite le coût et garde une cohérence d'une semaine à l'autre.
 
-### Règles à fixer avec l'église
-Elles deviennent la consigne permanente du générateur, modifiable dans l'admin comme les autres consignes d'IA.
+### Consigne du générateur
+Elle est modifiable dans l'admin, comme les autres consignes d'IA.
 
-- **Représenter Jésus et les personnages bibliques** : oui, non, ou seulement de dos, en silhouette, de loin ?
-- **Style** : illustration, peinture, photo réaliste ? Une illustration évite qu'on prenne une image inventée pour une vraie photo.
-- **Jamais de texte dans l'image** : le texte est posé par le modèle animé, lisible et sans faute.
-- **Jamais de personnes réelles reconnaissables**, ni l'orateur, ni des membres.
-- **Cohérence historique et culturelle** des scènes bibliques (vêtements, lieux).
-- **Diversité des visages**, à l'image de l'assemblée.
+Décidé avec l'église :
+- **Jésus et les personnages bibliques sont représentés sans visage détaillé** : de dos, en silhouette, de loin, mains, ombres, contre-jour.
+- **Style peinture ou illustration**, le même pour toutes les images, pour une identité reconnaissable ; jamais de rendu photo qui ferait passer une image inventée pour une vraie photo.
+
+Ajouté par défaut, à confirmer en relisant la consigne :
+- **jamais de texte dans l'image** : le texte est posé par le modèle animé, lisible et sans faute ;
+- **jamais de personnes réelles reconnaissables**, ni l'orateur, ni des membres ;
+- **cohérence historique et culturelle** des scènes bibliques (vêtements, lieux) ;
+- **lumière et couleurs calmes**, en accord avec l'ambiance sobre ;
+- **place pour le texte** : une zone calme où le modèle pose le texte.
 
 ### Budget
 Quelques centimes par image selon le modèle. Avec 2 ou 3 propositions par vidéo et quelques vidéos par semaine, on reste à quelques euros par mois. Un **plafond mensuel** dans les réglages, compté dans l'usage de l'IA comme le reste, évite les surprises.
@@ -154,13 +180,14 @@ Quelques centimes par image selon le modèle. Avec 2 ou 3 propositions par vidé
 ## 8. Bible, musique, polices : droits et précautions
 
 - **Bible.** La Louis Segond 1910 est dans le domaine public. On intègre une version numérique libre, par exemple celle d'eBible.org, à vérifier au moment de l'import. Les références que Kodesh trouve donnent le texte directement ; le texte reste modifiable pour les versets longs, à couper.
-- **Musique.** Pour chaque morceau rangé dans la bibliothèque, on note :
-  - la **licence** et l'usage permis, en particulier hors de YouTube (WhatsApp, Facebook, Instagram) ;
-  - le **crédit** à afficher. Kodesh l'ajoute à la description quand la licence l'exige.
-
-  Les plateformes bloquent ou signalent les morceaux mal licenciés.
+- **Musique : Pixabay Music.**
+  - Sa licence permet l'usage commercial et sur les réseaux sociaux, sans crédit obligatoire.
+  - Une réclamation Content ID reste possible sur YouTube ou Facebook : certains morceaux sont aussi déposés ailleurs par leur auteur. On la conteste avec le justificatif de licence.
+  - Pour chaque morceau, la bibliothèque garde donc la page d'origine, la date de téléchargement et le justificatif de licence quand Pixabay en fournit un. Kodesh les affiche à côté de la vidéo pour répondre vite à une réclamation.
+  - Les morceaux sont téléchargés à la main par l'administrateur, puis déposés dans Kodesh. Kodesh ne va pas les chercher lui-même.
+  - Les pistes de la YouTube Audio Library sont à éviter : plusieurs guides les disent réservées aux vidéos YouTube, alors que nos vidéos animées partent surtout sur WhatsApp, Facebook et Instagram.
 - **Polices.** Polices libres (licence OFL, comme celles de Google Fonts), ou achetées avec le droit de les utiliser en vidéo.
-- **Voix des orateurs invités.** Faut-il leur accord pour diffuser des extraits sur les réseaux ?
+- **Voix des orateurs invités.** Décidé : pas d'accord à demander.
 
 ---
 
@@ -170,13 +197,13 @@ Quelques centimes par image selon le modèle. Avec 2 ou 3 propositions par vidé
   - Un modèle de citation avec la voix, en 9:16 et 1:1, rendu sur les données du test de bout en bout.
   - On mesure le temps de rendu, et l'équipe juge le résultat.
 - **M1.**
-  - Le moteur, la charte dans la bibliothèque, la Segond 1910.
+  - Le moteur, la page « Charte » de l'admin, la Segond 1910.
   - Les modèles du verset (B), de la citation (A) et du titre animé (D).
   - La section dans l'écran vidéo, l'aperçu, l'approbation.
   - Les musiques avec licence et crédit.
 - **M2.**
   - Les images générées par IA : consignes, propositions, choix, bibliothèque, plafond.
-  - L'écran de saisie libre et le modèle d'annonce (E).
+  - L'écran de saisie libre : verset de la semaine, fêtes, événements.
 - **M3.**
   - Le résumé du message (C) : idées clés par l'IA, scènes, transitions, extraits de voix.
 
@@ -184,12 +211,9 @@ Quelques centimes par image selon le modèle. Avec 2 ou 3 propositions par vidé
 
 ## 10. Questions ouvertes
 
-1. **Charte** : les fichiers de couleurs, de polices et de logos existants, pour dessiner les premiers modèles.
-2. **Références visuelles** : des vidéos d'autres églises ou chaînes que l'équipe aime, pour viser un style.
-3. **Règles des images** : représentation de Jésus et des personnages bibliques, style ([section 7](#7-images-générées-par-ia)).
-4. **Saisie libre** : quelles annonces reviennent souvent (prochain culte, événements, fêtes) et quels champs elles demandent.
-5. **Orateurs invités** : accord pour diffuser des extraits de leur voix.
-6. **Bibliothèque musicale** : laquelle, et ses conditions hors de YouTube.
+1. **Références visuelles** (facultatif) : des vidéos d'autres églises ou chaînes que l'équipe aime. Sinon, M0 proposera deux ou trois variantes du même modèle pour choisir sur pièce.
+2. **Modèle de génération d'images** : à comparer à l'étape M2, sur le coût, la qualité et le respect de la consigne.
+3. **Consigne des images** : relire les règles ajoutées par défaut ([section 7](#7-images-générées-par-ia)).
 
 ---
 
@@ -201,3 +225,10 @@ Quelques centimes par image selon le modèle. Avec 2 ou 3 propositions par vidé
   - modèles fournis par Kodesh aux couleurs de la charte, rendus par Chromium ;
   - Bible Louis Segond 1910 ; musique d'une bibliothèque libre de droits ;
   - images générées par IA, scènes comprises, avec validation humaine.
+- **04/12/2026, session 2** :
+  - images : Jésus et les personnages bibliques sans visage détaillé, style peinture ou illustration ;
+  - ambiance sobre et élégante ;
+  - pas d'accord à demander aux orateurs invités ;
+  - saisie libre : fêtes, événements, verset de la semaine ;
+  - musique Pixabay, avec justificatifs gardés pour contester une réclamation ;
+  - charte configurée dans l'application par l'administrateur.
