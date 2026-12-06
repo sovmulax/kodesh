@@ -231,7 +231,28 @@ def write_answer(schema_name, schema, prompt):
         return write_metadata(prompt)
     if schema_name == "extraits_shorts":
         return write_shorts(prompt)
+    if schema_name == "regroupement_audios":
+        return write_grouping(prompt)
     return _placeholder(schema or {"type": "object"})
+
+
+# « - Vidéo 1 : fichiers 1, 3 » : le premier regroupement, d'après les métadonnées (ai.grouping).
+_PROPOSED_GROUP_RE = re.compile(r"^- Vidéo \d+ : fichiers? ([\d, ]+)", re.MULTILINE)
+_FILE_COUNT_RE = re.compile(r"^Fichier (\d+) :", re.MULTILINE)
+
+
+def write_grouping(prompt):
+    """Garde le premier regroupement ; un fichier qu'il ne mentionne pas reste non classé."""
+    groups = [[int(n) for n in re.findall(r"\d+", match)] for match in _PROPOSED_GROUP_RE.findall(prompt)]
+    placed = {n for group in groups for n in group}
+    unclassified = [int(n) for n in _FILE_COUNT_RE.findall(prompt) if int(n) not in placed]
+    return {
+        "videos": [
+            {"fichiers": group, "sujet": "", "raison": "Regroupement simulé : celui des métadonnées, sans modèle de langue."}
+            for group in groups
+        ],
+        "non_classes": unclassified,
+    }
 
 
 # Thèmes courants des prédications, reconnus aux mots qui les portent (texte replié, sans accents).

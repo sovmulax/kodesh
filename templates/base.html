@@ -15,6 +15,7 @@
     <nav>
       <a href="{% url 'productions:dashboard' %}">Tableau de bord</a>
       {% if perms.productions.add_batch %}<a href="{% url 'productions:batch_create' %}">Nouveau dépôt</a>{% endif %}
+      <a href="{% url 'library:template_list' %}">Modèles</a>
       {% if perms.accounts.view_user %}<a href="{% url 'accounts:user_list' %}">Utilisateurs</a>{% endif %}
       {% if user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
     </nav>

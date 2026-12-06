@@ -58,7 +58,7 @@
 <div class="page-head">
   <div>
     <h1>{{ video }}</h1>
-    <span class="muted">Modèle : {{ video.template }} · dépôt : <a href="{% url 'productions:batch_detail' video.batch_id %}">{{ video.batch }}</a></span>
+    <span class="muted">Modèle : {{ video.template }} (<a href="{% url 'productions:video_preview' video.pk %}">aperçu avec cette vidéo</a>) · dépôt : <a href="{% url 'productions:batch_detail' video.batch_id %}">{{ video.batch }}</a></span>
   </div>
   <span class="badge badge-{{ video.status }} large">{{ video.get_status_display }}</span>
 </div>

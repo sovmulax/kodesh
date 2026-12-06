@@ -27,10 +27,12 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Transcription locale faster-whisper | Écrite, à essayer sur de vrais enregistrements |
 | Transcription rapide par OpenRouter, au choix lors du dépôt | Fait (testé de bout en bout avec un OpenRouter simulé, pas encore avec le vrai) |
 | Écran d'attente : avancement et journal en direct de l'analyse | Fait |
+| Regroupement des fichiers d'un dépôt en vidéos (un culte = une vidéo) : dates, transcriptions, puis IA ; correction à la main depuis la page du dépôt | Fait (testé avec l'IA simulée) |
+| Aperçu visuel des modèles (déroulé, écran 16:9, Short 9:16, fiche YouTube, assets), seul ou rempli avec une vidéo | Fait |
 | Alignement des deux téléphones, trous, piste maîtresse, parole/musique | **Étape 0** : attend de vrais enregistrements |
 | Traitement audio, rendu vidéo, rendu des Shorts | Après l'étape 0 |
 
-En attendant l'étape 0, un dépôt produit **une** vidéo, sans trou détecté.
+Un dépôt peut contenir plusieurs cultes : après l'écoute, ses fichiers sont regroupés en autant de vidéos (voir `ai/grouping.py`). Un fichier que rien ne rattache reste « non classé » ; l'équipe le place depuis la page du dépôt. En attendant l'étape 0, aucune vidéo n'a de trou détecté. Le détail de ce qui est fait et de ce qui reste est dans [SUIVI.md](SUIVI.md).
 
 ### Retrouver le thème d'une vidéo
 
@@ -134,10 +136,10 @@ Services : `web` (Django), `worker` (analyse, IA, rendus), `worker-transcription
 ```
 config/        réglages Django, Celery
 accounts/      utilisateurs, rôles, écrans de gestion des comptes
-library/       assets, intervenants, modèles (gabarits de titre), icônes de l'admin
+library/       assets, intervenants, modèles (gabarits de titre), aperçu visuel des modèles (preview.py), icônes de l'admin
 productions/   dépôts, fichiers sources, vidéos, trous, passages, Shorts, circuit d'approbation, écrans
 processing/    indices tirés des noms de fichiers, ffprobe, tâche d'analyse
-ai/            transcription locale ou rapide (remote_transcription.py), recherche du thème (themes.py), écoute d'un dépôt (listening.py), client OpenRouter, IA simulée (simulation.py), consignes, services de rédaction
+ai/            transcription locale ou rapide (remote_transcription.py), recherche du thème (themes.py), écoute d'un dépôt (listening.py), regroupement en vidéos (grouping.py), client OpenRouter, IA simulée (simulation.py), consignes, services de rédaction
 e2e/           test de bout en bout : scénario, fabrication des audios, doublures de Whisper et d'OpenRouter
 deploy/        nginx, démarrage du serveur web
 ```

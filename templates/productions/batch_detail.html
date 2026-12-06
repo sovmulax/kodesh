@@ -7,6 +7,22 @@
   <span class="muted">Modèle : {{ batch.template }} · déposé par {{ batch.created_by.get_full_name|default:batch.created_by.username }}</span>
 </div>
 
+{% partialdef move %}
+{% if can_move and not source.duplicate_of %}
+<form method="post" action="{% url 'productions:source_move' source.pk %}" class="move">
+  {% csrf_token %}
+  <label class="small">Vidéo
+    <select name="video">
+      {% for video in videos %}<option value="{{ video.pk }}"{% if video.pk == source.video_id %} selected{% endif %}>n° {{ video.pk }} · {{ video|truncatechars:50 }}</option>{% endfor %}
+      <option value="new">Nouvelle vidéo</option>
+      <option value=""{% if not source.video_id %} selected{% endif %}>Non classé</option>
+    </select>
+  </label>
+  <button type="submit" class="secondary small">Déplacer</button>
+</form>
+{% endif %}
+{% endpartialdef %}
+
 {% partialdef journal %}
 <ol class="journal" aria-live="polite">
   {% for entry in log %}
@@ -43,13 +59,19 @@
   {% if batch.status == "error" %}
     <pre class="error">{{ batch.error_message }}</pre>
   {% else %}
+    <p class="small muted">{{ videos|length }} vidéo{{ videos|length|pluralize }} : les fichiers ont été regroupés par culte d'après leurs dates et leurs transcriptions. Si un fichier n'est pas dans la bonne vidéo, changez-le de vidéo dans la liste des fichiers ci-dessous.</p>
     <ul class="list">
       {% for video in videos %}
-      <li><a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
+      <li><a href="{% url 'productions:video_detail' video.pk %}">n° {{ video.pk }} · {{ video }}</a>
         <span class="badge badge-{{ video.status }}">{{ video.get_status_display }}</span>
-        {% if video.theme %}<div class="small muted">Thème : {{ video.theme }}</div>{% endif %}</li>
+        {% if video.event_date %}<span class="small muted">· culte du {{ video.event_date|date:"j/m/Y" }}</span>{% endif %}
+        {% if video.theme %}<div class="small muted">Thème : {{ video.theme }}</div>{% endif %}
+        <div class="small muted">{{ video.files|length }} fichier{{ video.files|length|pluralize }} : {% for source in video.files %}{{ source.original_name }}{% if not forloop.last %}, {% endif %}{% empty %}aucun{% endfor %}</div></li>
       {% endfor %}
     </ul>
+    {% if unclassified %}
+    <p class="flag small">Non classé{{ unclassified|length|pluralize }} : {% for source in unclassified %}{{ source.original_name }}{% if not forloop.last %}, {% endif %}{% endfor %}. Choisissez leur vidéo dans la liste des fichiers.</p>
+    {% endif %}
   {% endif %}
   {% if log %}
   <details{% if batch.status == "error" %} open{% endif %}>
@@ -67,6 +89,7 @@
     <header>
       <strong>{{ source.original_name }}</strong>
       {% if source.duplicate_of %}<span class="badge badge-error">doublon</span>{% endif %}
+      {% if source.video_id %}<span class="badge badge-analyzed">vidéo n° {{ source.video_id }}</span>{% elif not source.duplicate_of and batch.status == "analyzed" %}<span class="badge badge-to_validate">non classé</span>{% endif %}
       <span class="muted small">{{ source.duration_seconds|duration }}
         · {{ source.codec|default:"—" }}{% if source.sample_rate %} · {{ source.sample_rate }} Hz{% endif %}{% if source.channels == 1 %} · mono{% elif source.channels == 2 %} · stéréo{% elif source.channels %} · {{ source.channels }} canaux{% endif %}
         ·
@@ -77,6 +100,7 @@
         {% endif %}
       </span>
     </header>
+    {% partial move %}
     {% if source.duplicate_of %}
       <p class="small muted">Même contenu que « {{ source.duplicate_of }} » : pas transcrit une seconde fois.</p>
     {% elif source.transcription_error and not source.transcribed_at %}

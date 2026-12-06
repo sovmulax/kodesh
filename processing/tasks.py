@@ -11,7 +11,6 @@ from productions import journal, workflow
 from productions.models import Batch, Video
 
 from . import filename_hints
-from .dating import guess_event_date
 from .probe import ProbeError, probe
 
 logger = logging.getLogger(__name__)
@@ -106,27 +105,23 @@ def _analyze(batch):
         Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ERROR, error_message="\n".join(errors))
         return
 
-    # TODO(étape 0) : regroupement par culte, alignement des deux téléphones,
-    # détection des trous et des passages parole/musique, piste maîtresse.
-    # En attendant, un dépôt = un culte = une vidéo, sans trou détecté.
+    # Les vidéos naissent après l'écoute, quand les fichiers sont regroupés par culte (ai.grouping).
+    # TODO(étape 0) : alignement des deux téléphones, détection des trous et des passages
+    # parole/musique, piste maîtresse.
     with transaction.atomic():
-        video = batch.videos.first() or Video.objects.create(
-            batch=batch, template=batch.template, created_by=batch.created_by
-        )
-        if video.event_date is None:
-            video.event_date = guess_event_date(batch.sources.all())
-            video.save(update_fields=["event_date", "updated_at"])
-            if video.event_date:
-                journal.note(batch, f"Date du culte déduite des fichiers : {video.event_date:%d/%m/%Y}.")
         if settings.TRANSCRIPTION_ENABLED:
-            # Étape 2 : écouter. La vidéo reste « en analyse » jusqu'à la fin de la transcription.
+            # Étape 2 : écouter, puis regrouper.
             from ai.tasks import queue_for, transcribe_batch
 
             Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.TRANSCRIBING)
             queue = queue_for(batch)
             transaction.on_commit(lambda: transcribe_batch.apply_async(args=[batch.pk], queue=queue))
         else:
-            if video.status == Video.Status.ANALYZING:
+            # Sans transcription, le regroupement ne s'appuie que sur les dates.
+            from ai.grouping import group_batch
+
+            group_batch(batch, use_ai=False)
+            for video in batch.videos.filter(status=Video.Status.ANALYZING):
                 workflow.analysis_finished(video)
             Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ANALYZED)
             journal.note(batch, "Analyse terminée (transcription désactivée).", journal.Level.SUCCESS)

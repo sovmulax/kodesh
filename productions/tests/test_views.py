@@ -163,6 +163,38 @@ class ViewTests(TestCase):
             self.client.post(url)
         task.apply_async.assert_not_called()
 
+    def test_move_a_file_to_another_video(self):
+        video = factories.video(user=self.member)
+        other = factories.video(user=self.member)
+        Video.objects.filter(pk=other.pk).update(batch=video.batch)
+        source = factories.source(video)
+        source.video = video
+        source.save()
+        self.client.force_login(self.member)
+        page = self.client.get(reverse("productions:batch_detail", args=[video.batch_id]))
+        self.assertContains(page, reverse("productions:source_move", args=[source.pk]))
+        self.assertContains(page, "Nouvelle vidéo")
+
+        response = self.client.post(reverse("productions:source_move", args=[source.pk]), {"video": other.pk})
+        self.assertRedirects(response, reverse("productions:batch_detail", args=[video.batch_id]),
+                             fetch_redirect_response=False)
+        source.refresh_from_db()
+        self.assertEqual(source.video_id, other.pk)
+        self.assertFalse(Video.objects.filter(pk=video.pk).exists(), "vidéo vide supprimée")
+
+        response = self.client.post(reverse("productions:source_move", args=[source.pk]), {"video": ""})
+        source.refresh_from_db()
+        self.assertIsNone(source.video_id)
+
+    def test_move_needs_edit_permission(self):
+        video = factories.video(user=self.member)
+        source = factories.source(video)
+        viewer = factories.member("lecteur")
+        viewer.groups.clear()
+        self.client.force_login(viewer)
+        response = self.client.post(reverse("productions:source_move", args=[source.pk]), {"video": "new"})
+        self.assertEqual(response.status_code, 403)
+
     def test_short_update(self):
         video = factories.video(user=self.member)
         short = Short.objects.create(video=video, start=10, end=50, subtitle_text="texte")

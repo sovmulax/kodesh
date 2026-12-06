@@ -1,9 +1,10 @@
 """Étape « écouter » d'un dépôt : transcrire chaque fichier et retrouver de quoi il parle.
 
 Pour chaque fichier (hors doublons) : transcription, puis indices de thème
-(`ai.themes`). Pour la vidéo : transcription provisoire (les fichiers retenus, dans
-l'ordre chronologique) en attendant la piste maîtresse de l'étape 0, indices de
-thème de l'ensemble, et premières propositions sans IA :
+(`ai.themes`). Les fichiers sont ensuite regroupés en vidéos (`ai.grouping`). Pour
+chaque vidéo : transcription provisoire (ses fichiers retenus, dans l'ordre
+chronologique) en attendant la piste maîtresse de l'étape 0, indices de thème de
+l'ensemble, et premières propositions sans IA :
 - le thème, quand l'orateur l'annonce ;
 - les références bibliques citées ;
 - l'orateur, quand un intervenant de la bibliothèque est nommé.
@@ -36,6 +37,10 @@ MIN_WORDS_TO_COMPARE = 80
 
 def sources_to_listen(batch):
     return [s for s in batch.sources.order_by("created_at", "pk") if s.duplicate_of_id is None]
+
+
+def video_sources(video):
+    return [s for s in video.sources.order_by("created_at", "pk") if s.duplicate_of_id is None]
 
 
 def _line(source):
@@ -73,15 +78,17 @@ def transcribe_source(source):
     return True
 
 
-def transcribe_with_openrouter(sources, video=None):
+def transcribe_with_openrouter(sources):
     """Transcription rapide de plusieurs fichiers à la fois, par OpenRouter.
 
     Les morceaux de tous les fichiers se partagent les envois simultanés ; chaque fichier
     est enregistré, avec ses indices de thème et sa consommation, dès qu'il est fini.
-    Une erreur est notée, pas levée.
+    Une erreur est notée, pas levée. Renvoie {fichier : consommation} : la consommation
+    est rattachée à la vidéo une fois les fichiers regroupés (`attach_usages`).
     """
     waiting = {source.pk: source for source in sources}
     started = {}
+    usages = {}
 
     def advanced(pk, done, total):
         source = waiting[pk]
@@ -97,7 +104,9 @@ def transcribe_with_openrouter(sources, video=None):
             logger.warning("Transcription impossible : %s (%s)", source, error)
             _failed(source, error)
             return
-        _record_usage(video, result.usage, source.duration_seconds)
+        usage = _record_usage(source.video_id, result.usage, source.duration_seconds)
+        if usage is not None:
+            usages[source.pk] = usage.pk
         segments = transcription.clean_segments(result.segments)
         _save(source, transcription.join_segments(segments), segments, note=result.failure_note,
               started=started.get(pk))
@@ -111,6 +120,15 @@ def transcribe_with_openrouter(sources, video=None):
         logger.exception("Transcription rapide interrompue")
         for source in list(waiting.values()):
             _failed(source, exc)
+    return usages
+
+
+def attach_usages(usages):
+    """Rattache la consommation de chaque fichier transcrit à la vidéo du fichier."""
+    from productions.models import SourceFile
+
+    for source_pk, video_id in SourceFile.objects.filter(pk__in=usages).values_list("pk", "video_id"):
+        AIUsage.objects.filter(pk=usages[source_pk]).update(video_id=video_id)
 
 
 def _failed(source, exc):
@@ -145,12 +163,12 @@ def _save(source, text, segments, *, note="", started=None):
                      level=journal.Level.WARNING if note else journal.Level.SUCCESS)
 
 
-def _record_usage(video, usage, duration):
+def _record_usage(video_id, usage, duration):
     """Une ligne de consommation par fichier transcrit par OpenRouter (et non par morceau)."""
     if not usage.models:
-        return
-    AIUsage.objects.create(
-        video=video,
+        return None
+    return AIUsage.objects.create(
+        video_id=video_id,
         task_key=AITask.Key.TRANSCRIPTION,
         model=usage.model,
         prompt_tokens=usage.input_tokens,
@@ -247,7 +265,7 @@ def guess_speaker(text):
 
 def assemble_video(video):
     """Transcription provisoire, indices et premières propositions pour la vidéo."""
-    sources = chronological([s for s in sources_to_listen(video.batch) if s.transcribed_at])
+    sources = chronological([s for s in video_sources(video) if s.transcribed_at])
     kept = flag_sources(video, sources)
     texts = [s.transcript for s in kept if s.transcript.strip()]
     segments = [seg for s in kept for seg in s.transcript_segments]

@@ -10,6 +10,7 @@ class AITask(models.Model):
         METADATA = "metadata", "Thème, titre, description et tags"
         SHORTS = "shorts", "Extraits pour les Shorts"
         TRANSCRIPTION = "transcription", "Transcription rapide des audios"
+        GROUPING = "grouping", "Regroupement des audios en vidéos"
 
     key = models.CharField("tâche", max_length=32, choices=Key.choices, unique=True)
     is_enabled = models.BooleanField("activée", default=True)

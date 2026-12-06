@@ -160,11 +160,16 @@ class BoutEnBoutTests(TestCase):
         data.update(changes)
         return data
 
-    def ai_requests(self, path="/chat/completions"):
-        """Requêtes reçues par le faux OpenRouter : la rédaction, ou `path` (/audio/transcriptions)."""
+    def ai_requests(self, path="/chat/completions", *, grouping=False):
+        """Requêtes reçues par le faux OpenRouter : la rédaction (ou, avec `grouping`, le
+        regroupement des fichiers en vidéos), ou `path` (/audio/transcriptions)."""
         if not self.fake_ai:
             return []
-        return [r["payload"] for r in self.fake_ai.requests if r["path"].endswith(path)]
+        payloads = [r["payload"] for r in self.fake_ai.requests if r["path"].endswith(path)]
+        if path != "/chat/completions":
+            return payloads
+        return [p for p in payloads
+                if (p["response_format"]["json_schema"]["name"] == "regroupement_audios") == grouping]
 
     @staticmethod
     def user_prompt(payload):
@@ -221,7 +226,9 @@ class BoutEnBoutTests(TestCase):
         self.assertTrue(any(fold(word).startswith("pardon") for word in pupitre.keywords[:3]), pupitre.keywords)
 
         chorale = sources["PTT-20261205-WA0003.opus"]
-        self.assertIn("Écarté de la vidéo", chorale.theme_hints.get("ecarte", ""))
+        self.assertIsNone(chorale.video_id, "reçu la veille du culte : il n'en fait pas partie, l'équipe décidera")
+        self.assertEqual(sources["AUD-20261206-WA0008.opus"].video_id, sources["PTT-20261206-WA0007.opus"].video_id,
+                         "un doublon suit son original")
         self.assertTrue(any(fold(word).startswith("repetition") for word in chorale.hints.keywords))
         for name in ("20261206_101640.m4a", "20261206_103955.m4a", "PTT-20261206-WA0007.opus"):
             self.assertNotIn("hors_sujet", sources[name].theme_hints, name)
@@ -235,6 +242,11 @@ class BoutEnBoutTests(TestCase):
         for ref in ("Matthieu 18:21-35", "Éphésiens 4:32", "Colossiens 3:13"):
             self.assertIn(ref, video.bible_references)
         self.assertNotIn("partitions", video.transcript, "le message de la chorale n'entre pas dans la vidéo")
+        if self.fake_ai:
+            [grouping] = self.ai_requests(grouping=True)
+            prompt = self.user_prompt(grouping)
+            self.assertIn("reçu sur WhatsApp le 05/12/2026", prompt)
+            self.assertIn("Premier regroupement, d'après les métadonnées :", prompt)
         salle = [video.transcript.index(f"[{name}]") for name in ("20261206_095812.m4a", "20261206_101640.m4a", "20261206_103955.m4a")]
         self.assertEqual(salle, sorted(salle), "les fichiers de la salle sont assemblés dans l'ordre de l'enregistrement")
         self.assertTrue(video.title.endswith(" | Samuel Kouadio | Culte du 6 décembre 2026"), video.title)
@@ -263,7 +275,7 @@ class BoutEnBoutTests(TestCase):
         page = self.client.get(reverse("productions:batch_detail", args=[batch.pk]))
         self.assertContains(page, "Thème annoncé")
         self.assertContains(page, "Pardonner comme Dieu nous a pardonné")
-        self.assertContains(page, "Écarté de la vidéo")
+        self.assertContains(page, "Non classé")
         self.assertContains(page, "surtout de la musique")
         page = self.client.get(reverse("productions:video_detail", args=[video.pk]))
         self.assertContains(page, "De quoi parle cette vidéo")
@@ -415,7 +427,7 @@ class BoutEnBoutTests(TestCase):
         self.assertIn("Levons-nous et chantons", sources["20261206_095812.m4a"].transcript)
         partie_1 = sources["20261206_101640.m4a"].hints
         self.assertIn("pardonner comme dieu nous a pardonne", fold(partie_1.announced_theme))
-        self.assertIn("Écarté de la vidéo", sources["PTT-20261205-WA0003.opus"].theme_hints.get("ecarte", ""))
+        self.assertIsNone(sources["PTT-20261205-WA0003.opus"].video_id, "reçu la veille du culte : non classé")
 
         video = batch.videos.get()
         self.assertEqual(video.status, Video.Status.TO_VALIDATE)
@@ -427,8 +439,9 @@ class BoutEnBoutTests(TestCase):
         self.assertTrue(video.title, "l'IA a rédigé le titre")
 
         # 2. Ce qui a été envoyé, et ce que cela coûte
-        usages = AIUsage.objects.filter(video=video, task_key="transcription")
+        usages = AIUsage.objects.filter(task_key="transcription")
         self.assertEqual(usages.count(), 5, "une ligne de consommation par fichier transcrit")
+        self.assertEqual(usages.filter(video=video).count(), 4, "celle du fichier non classé n'a pas de vidéo")
         self.assertTrue(all(u.audio_seconds for u in usages))
         if self.fake_ai:
             sent = self.ai_requests("/audio/transcriptions")

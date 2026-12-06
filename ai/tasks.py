@@ -15,7 +15,7 @@ from django.db import transaction
 from productions import journal, workflow
 from productions.models import Batch, Video, VideoEvent
 
-from . import listening, services, transcription
+from . import grouping, listening, services, transcription
 from .models import AITask
 
 logger = logging.getLogger(__name__)
@@ -59,61 +59,81 @@ def retry_transcription(batch):
 
 @shared_task
 def transcribe_batch(batch_id):
-    """Écoute un dépôt : transcription de chaque fichier, thème, puis la vidéo passe « à valider »."""
+    """Écoute un dépôt : transcription de chaque fichier, regroupement en vidéos, thème de chacune,
+    puis chaque vidéo passe « à valider »."""
     batch = Batch.objects.get(pk=batch_id)
-    video = batch.videos.first()
     sources = listening.sources_to_listen(batch)
     todo = [s for s in sources if s.transcribed_at is None]
     audio = sum(s.duration_seconds or 0 for s in todo)
     journal.note(batch, f"Transcription de {len(todo)} fichier(s), {journal.format_seconds(audio)} d'audio, "
                         f"{engine_label(batch)}.")
     listening.announce(todo)
+    usages = {}
     if batch.transcription_engine == Batch.TranscriptionEngine.OPENROUTER:
-        listening.transcribe_with_openrouter(todo, video=video)
+        usages = listening.transcribe_with_openrouter(todo)
     else:
         for source in todo:
             listening.transcribe_source(source)
 
-    failures = [s for s in sources if s.transcription_error and s.transcribed_at is None]
-    partial = [s for s in sources if s.transcription_error and s.transcribed_at is not None]
-    hints = None
-    if video is not None:
-        journal.note(batch, "Recherche du thème de la vidéo dans les fichiers retenus…")
-        try:
-            hints = listening.assemble_video(video)
-        except Exception as exc:
-            logger.exception("Assemblage impossible pour la vidéo %s", video.pk)
-            journal.note(batch, f"Assemblage de la transcription impossible : {exc}", journal.Level.ERROR)
-            failures.append(exc)
-        else:
-            _journal_flags(batch, sources)
+    journal.note(batch, "Regroupement des fichiers en vidéos…")
+    try:
+        grouping.group_batch(batch)
+    except Exception as exc:
+        logger.exception("Regroupement impossible pour le dépôt %s", batch.pk)
+        journal.note(batch, f"Regroupement des fichiers impossible : {exc}", journal.Level.ERROR)
+    listening.attach_usages(usages)
 
+    listened = {s.pk for s in todo}
+    videos = [
+        video for video in batch.videos.order_by("pk").prefetch_related("sources")
+        if video.status == Video.Status.ANALYZING or any(s.pk in listened for s in video.sources.all())
+    ]
     with transaction.atomic():
         Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ANALYZED)
-        if video is None:
-            journal.note(batch, "Analyse terminée.", journal.Level.SUCCESS)
-            return
-        video.refresh_from_db()
-        if failures:
-            names = ", ".join(getattr(s, "original_name", "assemblage") for s in failures)
-            workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Fichiers non transcrits : {names}.",
-                         task=VideoEvent.Task.TRANSCRIPTION)
-        if partial:
-            names = ", ".join(s.original_name for s in partial)
-            workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Transcription incomplète : {names}.",
-                         task=VideoEvent.Task.TRANSCRIPTION)
-        if hints is not None and video.transcript:
-            summary = _summary(video, hints)
-            workflow.log(video, VideoEvent.Action.TRANSCRIBED, comment=summary, task=VideoEvent.Task.TRANSCRIPTION)
-            speaker = f" · orateur : {video.speaker}" if video.speaker else ""
-            journal.note(batch, f"Vidéo prête à relire. {summary.rstrip('.')}{speaker}.", journal.Level.SUCCESS)
-        else:
-            journal.note(batch, "Analyse terminée, sans transcription exploitable.", journal.Level.WARNING)
-        if video.status == Video.Status.ANALYZING:
-            workflow.analysis_finished(video)
-        if video.transcript and settings.AI_AUTO_METADATA and services.is_ready(AITask.Key.METADATA):
-            journal.progress(batch, f"ia:metadata:{video.pk}", "L'IA rédige le thème, le titre, la description et les tags…", 0)
-            transaction.on_commit(lambda: generate_metadata.delay(video.pk))
+        for video in videos:
+            _finish_video(batch, video, single=len(videos) == 1)
+        if not videos:
+            journal.note(batch, "Analyse terminée, sans vidéo : rattachez les fichiers à une vidéo.",
+                         journal.Level.WARNING)
+
+
+def _finish_video(batch, video, *, single):
+    """Transcription provisoire et thème d'une vidéo, puis elle passe « à valider »."""
+    sources = listening.video_sources(video)
+    failures = [s for s in sources if s.transcription_error and s.transcribed_at is None]
+    partial = [s for s in sources if s.transcription_error and s.transcribed_at is not None]
+    label = "Vidéo" if single else f"Vidéo n° {video.pk}"
+    hints = None
+    try:
+        hints = listening.assemble_video(video)
+    except Exception as exc:
+        logger.exception("Assemblage impossible pour la vidéo %s", video.pk)
+        journal.note(batch, f"{label} : assemblage de la transcription impossible : {exc}", journal.Level.ERROR)
+        failures.append(exc)
+    else:
+        _journal_flags(batch, sources)
+
+    video.refresh_from_db()
+    if failures:
+        names = ", ".join(getattr(s, "original_name", "assemblage") for s in failures)
+        workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Fichiers non transcrits : {names}.",
+                     task=VideoEvent.Task.TRANSCRIPTION)
+    if partial:
+        names = ", ".join(s.original_name for s in partial)
+        workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Transcription incomplète : {names}.",
+                     task=VideoEvent.Task.TRANSCRIPTION)
+    if hints is not None and video.transcript:
+        summary = _summary(video, hints)
+        workflow.log(video, VideoEvent.Action.TRANSCRIBED, comment=summary, task=VideoEvent.Task.TRANSCRIPTION)
+        speaker = f" · orateur : {video.speaker}" if video.speaker else ""
+        journal.note(batch, f"{label} prête à relire. {summary.rstrip('.')}{speaker}.", journal.Level.SUCCESS)
+    else:
+        journal.note(batch, f"{label} : analyse terminée, sans transcription exploitable.", journal.Level.WARNING)
+    if video.status == Video.Status.ANALYZING:
+        workflow.analysis_finished(video)
+    if video.transcript and settings.AI_AUTO_METADATA and services.is_ready(AITask.Key.METADATA):
+        journal.progress(batch, f"ia:metadata:{video.pk}", "L'IA rédige le thème, le titre, la description et les tags…", 0)
+        transaction.on_commit(lambda: generate_metadata.delay(video.pk))
 
 
 def _journal_flags(batch, sources):

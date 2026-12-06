@@ -184,6 +184,11 @@ class ProductionTemplate(models.Model):
         if errors:
             raise ValidationError(errors)
 
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse("library:template_preview", args=[self.pk])
+
     def render_title(self, *, titre="", orateur="", date=None):
         return render_title(self.title_pattern, titre=titre, orateur=orateur, date=date)
 

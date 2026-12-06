@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% load kodesh %}
+{% block title %}Aperçu · {{ template }}{% endblock %}
+
+{% partialdef media %}
+{% if item.media == "image" %}<img src="{{ item.url }}" alt="{{ item.asset.name }}">
+{% elif item.media == "video" %}<video src="{{ item.url }}" controls preload="metadata"></video>
+{% elif item.media == "audio" %}<audio src="{{ item.url }}" controls preload="none"></audio>
+{% elif item.url %}<a href="{{ item.url }}">{{ item.asset.name }}</a>
+{% endif %}
+{% endpartialdef %}
+
+{% partialdef backdrop %}{% if item.media == "video" %}<video class="frame-bg" src="{{ item.url }}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>{% endif %}{% endpartialdef %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ template }}</h1>
+    <span class="muted">
+      {% if video %}Modèle appliqué à <a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
+      {% else %}Aperçu du modèle, avec un exemple de titre, d'orateur et de date{% endif %}
+      {% if perms.library.change_productiontemplate %} · <a href="{% url 'admin:library_productiontemplate_change' template.pk %}">modifier le modèle</a>{% endif %}
+    </span>
+  </div>
+  {% if not template.is_active %}<span class="badge badge-inactive">inactif</span>{% endif %}
+</div>
+<p class="small muted">Ce que le modèle met en place, pour vérifier les assets d'un coup d'œil. Ce n'est pas encore le rendu final : il arrivera avec l'étape 0.</p>
+
+<section class="card">
+  <h2>Déroulé de la vidéo</h2>
+  <ol class="timeline">
+    {% for step in timeline %}
+    <li class="timeline-step{% if step.content %} timeline-content{% elif not step.asset %} timeline-missing{% endif %}">
+      <strong>{{ step.label }}</strong>
+      {% if step.content %}
+        <span class="small">{{ template.get_visual_style_display }}{% if step.seconds %} · {{ step.seconds|duration }}{% endif %}</span>
+        <span class="small muted">{{ template.get_audio_profile_display }}</span>
+      {% elif step.asset %}
+        <span class="small">{{ step.asset.name }}</span>
+        {% with item=step %}{% partial media %}{% endwith %}
+      {% else %}
+        <span class="small muted">Aucun{% if step.label == "Intro" %}e intro{% else %}e outro{% endif %} : la vidéo {% if step.label == "Intro" %}commence directement par le culte{% else %}s'arrête à la fin du culte{% endif %}.</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<div class="grid preview-grid">
+  <section class="card">
+    <h2>Écran de la vidéo (16:9)</h2>
+    <div class="frame frame-wide{% if not background.url %} frame-empty{% endif %}"{% if background.media == "image" %} style="background-image: url('{{ background.url }}')"{% endif %}>
+      {% with item=background %}{% partial backdrop %}{% endwith %}
+      {% if logo.media == "image" %}<img class="frame-logo logo-{{ template.logo_position }}" src="{{ logo.url }}" alt="Logo">{% endif %}
+      {% if template.visual_style == "waveform" %}
+      <div class="waveform" aria-hidden="true">{% for i in "123456789012345678901234" %}<span style="animation-delay: -{{ forloop.counter }}00ms"></span>{% endfor %}</div>
+      {% endif %}
+      {% if not background.url %}<span class="frame-note">Aucun fond horizontal</span>{% endif %}
+    </div>
+    <p class="small muted">{{ template.get_visual_style_display }}{% if background.media == "video" %} sur fond vidéo{% endif %}{% if logo.asset %} · logo {{ template.get_logo_position_display|lower }}{% else %} · sans logo{% endif %}.</p>
+  </section>
+
+  <section class="card">
+    <h2>Short (9:16)</h2>
+    <div class="frame frame-tall{% if not background_vertical.url %} frame-empty{% endif %}"{% if background_vertical.media == "image" %} style="background-image: url('{{ background_vertical.url }}')"{% endif %}>
+      {% with item=background_vertical %}{% partial backdrop %}{% endwith %}
+      {% if logo.media == "image" %}<img class="frame-logo logo-{{ template.logo_position }}" src="{{ logo.url }}" alt="Logo">{% endif %}
+      <p class="frame-subtitle">{{ subtitle|truncatechars:90 }}</p>
+      {% if not background_vertical.url %}<span class="frame-note">Aucun fond vertical</span>{% endif %}
+    </div>
+    <p class="small muted">{{ template.shorts_count_min }} à {{ template.shorts_count_max }} extraits de {{ template.shorts_duration_min }} à {{ template.shorts_duration_max }} s, sous-titres incrustés{% if short_title %} · exemple : « {{ short_title }} »{% endif %}.</p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Sur YouTube</h2>
+  <div class="youtube">
+    <div class="youtube-thumb"{% if background.media == "image" %} style="background-image: url('{{ background.url }}')"{% endif %}>
+      {% with item=background %}{% partial backdrop %}{% endwith %}
+      {% if logo.media == "image" %}<img class="frame-logo logo-{{ template.logo_position }}" src="{{ logo.url }}" alt="">{% endif %}
+    </div>
+    <div>
+      <p class="youtube-title">{{ title }}</p>
+      <p class="small muted">{{ title_length }} / 100 caractères · gabarit « {{ template.title_pattern }} »{% if sample %} · exemple{% endif %}</p>
+      <div class="transcript small youtube-description">{{ description }}</div>
+      {% if not footer %}<p class="small muted">Pas de pied de description dans ce modèle.</p>{% endif %}
+      <p class="tags">{% for tag in tags %}<span class="tag">{{ tag }}</span>{% endfor %}</p>
+      <p class="small muted">Visibilité : {{ template.get_youtube_visibility_display|lower }}{% if template.youtube_playlist %} · playlist « {{ template.youtube_playlist }} »{% endif %}.</p>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Assets du modèle</h2>
+  <div class="asset-grid">
+    {% for item in visuals %}
+    <figure class="asset{% if not item.asset %} asset-missing{% endif %}">
+      <div class="asset-media">{% if item.asset %}{% partial media %}{% else %}<span class="small muted">Non défini</span>{% endif %}</div>
+      <figcaption><strong>{{ item.label }}</strong>{% if item.asset %}<span class="small muted">{{ item.asset.name }}</span>{% endif %}{% if item.help %}<span class="small muted">{{ item.help }}</span>{% endif %}</figcaption>
+    </figure>
+    {% endfor %}
+    {% for item in timeline %}{% if not item.content %}
+    <figure class="asset{% if not item.asset %} asset-missing{% endif %}">
+      <div class="asset-media">{% if item.asset %}{% partial media %}{% else %}<span class="small muted">Non défini</span>{% endif %}</div>
+      <figcaption><strong>{{ item.label }}</strong>{% if item.asset %}<span class="small muted">{{ item.asset.name }}</span>{% endif %}</figcaption>
+    </figure>
+    {% endif %}{% endfor %}
+    <figure class="asset{% if not template.description_footer %} asset-missing{% endif %}">
+      <div class="asset-media asset-text">{% if footer %}{{ footer|truncatechars:220|linebreaksbr }}{% else %}<span class="small muted">Non défini</span>{% endif %}</div>
+      <figcaption><strong>Pied de description</strong>{% if template.description_footer %}<span class="small muted">{{ template.description_footer.name }}</span>{% endif %}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<div class="grid preview-grid">
+  <section class="card">
+    <h2>Son</h2>
+    <dl class="hints small">
+      <dt>Profil</dt><dd>{{ template.get_audio_profile_display }}</dd>
+      <dt>Volume cible</dt><dd>{{ template.target_lufs }} LUFS (crête {{ template.true_peak_db }} dBTP)</dd>
+      <dt>Trous</dt><dd>{{ template.get_gap_policy_display }}</dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Autres assets de la bibliothèque</h2>
+    {% if library_assets %}
+    <ul class="list small">
+      {% for item in library_assets %}<li><strong>{{ item.label }}</strong> · {{ item.asset.name }}{% if item.asset.is_default %} <span class="badge badge-analyzed">par défaut</span>{% endif %}
+        {% if item.media == "audio" %}<div>{% partial media %}</div>{% endif %}</li>{% endfor %}
+    </ul>
+    <p class="small muted">Musiques, jingles et polices ne sont pas encore reliés aux modèles.</p>
+    {% else %}
+    <p class="small muted">Aucune musique, aucun jingle ni aucune police dans la bibliothèque.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

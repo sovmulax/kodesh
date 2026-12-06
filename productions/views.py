@@ -14,9 +14,11 @@ from django.utils import timezone
 from django.utils._os import safe_join
 from django.views.decorators.http import require_POST
 
+from ai import grouping
 from ai import services as ai_services
 from ai import tasks as ai_tasks
 from ai.models import AITask
+from library.preview import preview_context
 from processing.tasks import analyze_batch
 
 from . import journal, workflow
@@ -90,12 +92,17 @@ def batch_create(request):
 @login_required
 def batch_detail(request, pk):
     batch = get_object_or_404(Batch.objects.select_related("template", "created_by"), pk=pk)
-    sources = list(batch.sources.select_related("duplicate_of"))
+    sources = list(batch.sources.select_related("duplicate_of", "video"))
     working = journal.is_working(batch)
+    videos = list(batch.videos.order_by("pk"))
+    for video in videos:
+        video.files = [s for s in sources if s.video_id == video.pk]
     context = {
         "batch": batch,
         "sources": sources,
-        "videos": batch.videos.all(),
+        "videos": videos,
+        "unclassified": [s for s in sources if s.video_id is None and s.duplicate_of_id is None],
+        "can_move": not working and request.user.has_perm(workflow.EDIT_PERMISSION),
         "working": working,
         "log": batch.log_entries.all(),
         "progress": journal.overall_progress(batch, sources) if working else 1,
@@ -106,6 +113,42 @@ def batch_detail(request, pk):
     return render(request, template, context)
 
 
+@login_required
+@require_POST
+def source_move(request, pk):
+    """L'équipe rattache un fichier à une autre vidéo du dépôt (ou à une nouvelle)."""
+    source = get_object_or_404(SourceFile.objects.select_related("batch", "video"), pk=pk)
+    if not request.user.has_perm(workflow.EDIT_PERMISSION):
+        raise PermissionDenied
+    choice = request.POST.get("video", "")
+    if choice == grouping.NEW:
+        target = grouping.NEW
+    elif choice:
+        target = get_object_or_404(Video, pk=choice, batch=source.batch)
+    else:
+        target = None
+    try:
+        old, new, old_deleted = grouping.move_source(source, target, user=request.user)
+    except grouping.MoveError as exc:
+        messages.error(request, str(exc))
+        return redirect("productions:batch_detail", pk=source.batch_id)
+    if new is not None and choice == grouping.NEW and new.transcript and settings.AI_AUTO_METADATA \
+            and ai_services.is_ready(AITask.Key.METADATA):
+        transaction.on_commit(lambda: ai_tasks.generate_metadata.delay(new.pk, request.user.pk))
+    where = f"vers « {new} »" if new is not None else "dans les fichiers non classés"
+    note = f" « {old} » n'avait plus de fichier : elle a été supprimée." if old_deleted else ""
+    advice = " Relancez l'IA sur les vidéos concernées pour mettre à jour titre et description." if old or new else ""
+    messages.success(request, f"« {source.original_name} » déplacé {where}.{note}{advice}")
+    return redirect("productions:batch_detail", pk=source.batch_id)
+
+
+@login_required
+def video_preview(request, pk):
+    """Le modèle de la vidéo, rempli avec ses vraies informations."""
+    video = get_object_or_404(Video.objects.select_related("template", "speaker"), pk=pk)
+    return render(request, "library/template_preview.html", preview_context(video.template, video))
+
+
 def _video_context(request, video, **extra):
     user = request.user
     context = {
@@ -114,7 +157,7 @@ def _video_context(request, video, **extra):
         "gaps": video.gaps.select_related("covered_by", "decided_by"),
         "shorts": video.shorts.all(),
         "events": video.events.select_related("user")[:30],
-        "sources": video.batch.sources.all(),
+        "sources": video.sources.all(),
         "can_edit": video.is_editable and user.has_perm(workflow.EDIT_PERMISSION),
         "can_approve": video.status == Video.Status.TO_APPROVE and user.has_perm(workflow.APPROVE_PERMISSION),
         "can_resubmit": video.status == Video.Status.SENT_BACK and bool(video.output),

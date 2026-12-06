@@ -70,3 +70,64 @@ class AdminIconsTests(SimpleTestCase):
             with self.subTest(filename):
                 used = {color.lower() for color in re.findall(r"#[0-9a-fA-F]{6}\b", svg)}
                 self.assertLessEqual(used, colors)
+
+
+class TemplatePreviewTests(TestCase):
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        from django.core.files.base import ContentFile
+        from django.test import override_settings
+
+        from productions.tests import factories
+
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.member = factories.member()
+        logo = Asset(name="Logo de l'église", kind=Asset.Kind.LOGO)
+        logo.file.save("logo.png", ContentFile(b"png"), save=False)
+        logo.save()
+        intro = Asset(name="Intro 2026", kind=Asset.Kind.INTRO)
+        intro.file.save("intro.mp4", ContentFile(b"mp4"), save=False)
+        intro.save()
+        footer = Asset.objects.create(name="Pied", kind=Asset.Kind.TEXT, content="Retrouvez-nous sur kodesh.example.org")
+        self.template = ProductionTemplate.objects.create(
+            name="Culte", logo=logo, intro=intro, description_footer=footer, logo_position="bottom_left",
+            visual_style=ProductionTemplate.VisualStyle.WAVEFORM, fixed_tags="Église de la Grâce",
+        )
+        self.factories = factories
+
+    def test_template_list_and_preview(self):
+        from django.urls import reverse
+
+        self.client.force_login(self.member)
+        page = self.client.get(reverse("library:template_list"))
+        self.assertContains(page, reverse("library:template_preview", args=[self.template.pk]))
+        page = self.client.get(self.template.get_absolute_url())
+        self.assertContains(page, "Déroulé de la vidéo")
+        self.assertContains(page, "<video", msg_prefix="l'intro se regarde")
+        self.assertContains(page, 'class="frame-logo logo-bottom_left"')
+        self.assertContains(page, 'class="waveform"')
+        self.assertContains(page, "Aucune outro")
+        self.assertContains(page, "Retrouvez-nous sur kodesh.example.org")
+        self.assertContains(page, "La grâce qui relève", msg_prefix="exemple de titre")
+        self.assertContains(page, "Église de la Grâce")
+
+    def test_preview_with_a_video_uses_its_information(self):
+        from django.urls import reverse
+
+        video = self.factories.video(user=self.member, tpl=self.template, title="Pardonner comme Dieu",
+                                     description="Un message sur le pardon.", tags="pardon, grâce")
+        self.client.force_login(self.member)
+        page = self.client.get(reverse("productions:video_preview", args=[video.pk]))
+        self.assertContains(page, "Pardonner comme Dieu")
+        self.assertContains(page, "Un message sur le pardon.")
+        self.assertNotContains(page, "La grâce qui relève")
+
+    def test_login_required(self):
+        page = self.client.get(self.template.get_absolute_url())
+        self.assertEqual(page.status_code, 302)

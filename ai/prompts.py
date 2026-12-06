@@ -64,9 +64,54 @@ SHORTS_SCHEMA = {
     "additionalProperties": False,
 }
 
+GROUPING_SYSTEM_PROMPT = """Tu aides l'équipe média d'une église à classer les enregistrements audio d'un dépôt.
+Un dépôt peut contenir les fichiers de plusieurs cultes ou enseignements différents. Pour un même culte, il y a
+souvent plusieurs fichiers : deux téléphones qui enregistrent en même temps, et des enregistrements arrêtés puis
+relancés, qui laissent des bouts isolés (quelques minutes de prière, de louange ou la fin d'une prédication).
+On te donne, pour chaque fichier, ses métadonnées (date et heure d'enregistrement quand on les connaît, date de
+réception sur WhatsApp, durée), les indices tirés de sa transcription (thème annoncé, références bibliques,
+mots-clés) et le début et la fin de sa transcription. On te donne aussi un premier regroupement fait d'après les
+seules métadonnées.
+Regroupe les fichiers par vidéo : une vidéo par culte ou enseignement. Règles :
+- deux fichiers enregistrés des jours différents ne vont jamais dans la même vidéo ; un fichier reçu sur WhatsApp
+  a été enregistré ce jour-là ou avant ;
+- des fichiers qui se suivent ou se chevauchent dans le temps vont ensemble, sauf si leur contenu montre
+  clairement deux événements distincts ;
+- un bout isolé (prière, louange, annonce, fin de message) rejoint le culte dont il fait partie : appuie-toi sur
+  l'orateur, le thème, les références, les mots qui reviennent et la façon dont un fichier finit et l'autre commence ;
+- ne sépare pas la louange, les annonces et la prédication d'un même culte : c'est une seule vidéo ;
+- un fichier qui ne fait partie d'aucun culte ni enseignement (message personnel, essai de micro, annonce
+  enregistrée un autre jour) va dans « non_classes » : l'équipe décidera ;
+- dans le doute, garde le premier regroupement.
+Chaque fichier apparaît exactement une fois : dans une vidéo, ou dans « non_classes ». Pour chaque vidéo, donne
+la liste des numéros de fichiers, un « sujet » de quelques mots et une « raison » d'une phrase."""
+
+GROUPING_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "videos": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "fichiers": {"type": "array", "items": {"type": "integer"}},
+                    "sujet": {"type": "string"},
+                    "raison": {"type": "string"},
+                },
+                "required": ["fichiers", "sujet", "raison"],
+                "additionalProperties": False,
+            },
+        },
+        "non_classes": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["videos", "non_classes"],
+    "additionalProperties": False,
+}
+
 DEFAULT_TASKS = {
     "metadata": {"system_prompt": METADATA_SYSTEM_PROMPT, "temperature": 0.4, "max_output_tokens": 1500},
     "shorts": {"system_prompt": SHORTS_SYSTEM_PROMPT, "temperature": 0.3, "max_output_tokens": 2000},
     # Transcription : le modèle ne reçoit que l'audio, ni consignes ni limite de réponse.
     "transcription": {"system_prompt": "", "temperature": 0.0, "max_output_tokens": 0},
+    "grouping": {"system_prompt": GROUPING_SYSTEM_PROMPT, "temperature": 0.1, "max_output_tokens": 1500},
 }

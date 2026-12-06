@@ -66,8 +66,9 @@ class ListeningTests(TestCase):
         self.assertEqual(self.video.theme, "La grâce qui relève")
         self.assertEqual(self.video.bible_references, "Romains 5:20")
         self.assertEqual(self.video.speaker, self.pastor)
-        self.assertIn("avant le culte", chorale.theme_hints["ecarte"])
+        self.assertIsNone(chorale.video_id, "reçu la veille : il ne fait pas partie de ce culte")
         self.assertNotIn("partitions", self.video.transcript)
+        self.assertEqual(self.batch.videos.count(), 1)
         event = self.video.events.get(action="transcribed")
         self.assertIn("Thème repéré : La grâce qui relève", event.comment)
         self.assertFalse(self.video.events.filter(action="ai_generated").exists(), "IA non configurée")
@@ -94,6 +95,7 @@ class ListeningTests(TestCase):
         other = "Le parking sera fermé samedi pour travaux, merci de garer vos voitures rue voisine. " * 8
         first, second, third = self.add("a.m4a"), self.add("b.m4a"), self.add("c.m4a")
         for source, text in ((first, long_text), (second, long_text), (third, other)):
+            source.video = self.video
             source.transcript = text
             source.theme_hints = listening.themes.analyze(text).to_dict()
             source.transcribed_at = timezone.now()

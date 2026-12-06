@@ -106,7 +106,6 @@ class AnalyzeBatchTests(TestCase):
         log = list(self.batch.log_entries.values_list("message", flat=True))
         self.assertTrue(log[0].startswith("Lecture de 3 fichier(s)"), log)
         self.assertIn("Voice 002.wav : même contenu que 20261201_093512.wav, il ne sera pas transcrit une seconde fois.", log)
-        self.assertIn("Date du culte déduite des fichiers : 01/12/2026.", log)
         first.refresh_from_db(); second.refresh_from_db(); third.refresh_from_db()
         self.assertEqual(first.name_pattern, filename_hints.DATETIME)
         self.assertIsNotNone(first.name_recorded_at)
@@ -116,13 +115,8 @@ class AnalyzeBatchTests(TestCase):
         self.assertEqual(second.duplicate_of, first)
         self.assertIsNone(third.duplicate_of)
 
-        video = Video.objects.get(batch=self.batch)
-        self.assertEqual(video.status, Video.Status.ANALYZING, "la vidéo attend la fin de l'écoute")
-        self.assertEqual(video.event_date, datetime.date(2026, 12, 1), "date du culte tirée du nom des fichiers")
-
-        with mock.patch("ai.tasks.transcribe_batch"):
-            analyze_batch(self.batch.pk)  # relancer l'analyse ne crée pas de seconde vidéo
-        self.assertEqual(Video.objects.filter(batch=self.batch).count(), 1)
+        self.assertFalse(Video.objects.filter(batch=self.batch).exists(),
+                         "les vidéos naissent après l'écoute, quand les fichiers sont regroupés par culte")
 
     def test_fast_transcription_goes_to_the_ai_queue(self):
         self.batch.transcription_engine = Batch.TranscriptionEngine.OPENROUTER
@@ -140,6 +134,8 @@ class AnalyzeBatchTests(TestCase):
         self.assertEqual(self.batch.status, Batch.Status.ANALYZED)
         video = Video.objects.get(batch=self.batch)
         self.assertEqual(video.status, Video.Status.TO_VALIDATE)
+        self.assertEqual(video.event_date, datetime.date(2026, 12, 1), "date du culte tirée du nom des fichiers")
+        self.assertEqual(list(video.sources.all()), list(self.batch.sources.all()))
         self.assertTrue(video.events.filter(action="created").exists())
 
     def test_unreadable_file_marks_batch_in_error(self):

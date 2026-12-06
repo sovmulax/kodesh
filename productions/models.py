@@ -103,6 +103,11 @@ class SourceFile(models.Model):
         PULPIT = "pulpit", "Téléphone pupitre"
 
     batch = models.ForeignKey(Batch, verbose_name="dépôt", on_delete=models.CASCADE, related_name="sources")
+    # Un dépôt peut contenir plusieurs cultes : chaque fichier est rattaché à sa vidéo
+    # (regroupement automatique après l'écoute, corrigeable par l'équipe). Vide : non classé.
+    video = models.ForeignKey(
+        "Video", verbose_name="vidéo", null=True, blank=True, on_delete=models.SET_NULL, related_name="sources"
+    )
     file = models.FileField("fichier", upload_to=source_upload_to, max_length=255)
     original_name = models.CharField("nom d'origine", max_length=255)
     size_bytes = models.BigIntegerField("taille (octets)", default=0)

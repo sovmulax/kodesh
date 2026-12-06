@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Modèles{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Modèles</h1>
+  {% if perms.library.add_productiontemplate %}<a class="button secondary" href="{% url 'admin:library_productiontemplate_add' %}">Nouveau modèle</a>{% endif %}
+</div>
+<p class="muted small">Un modèle regroupe les assets et les règles appliqués à chaque vidéo : intro, outro, fond, logo, titre, description, Shorts. Ouvrez-en un pour le voir mis en scène.</p>
+<div class="template-cards">
+  {% for template in templates %}
+  <a class="card template-card" href="{% url 'library:template_preview' template.pk %}">
+    <div class="template-thumb"{% if template.background and template.background.file and not template.background_video_url %} style="background-image: url('{{ template.background.file.url }}')"{% endif %}>
+      {% if template.background_video_url %}<video class="frame-bg" src="{{ template.background_video_url }}" muted loop playsinline preload="metadata" aria-hidden="true"></video>{% endif %}
+      {% if template.logo and template.logo.file %}<img class="template-thumb-logo logo-{{ template.logo_position }}" src="{{ template.logo.file.url }}" alt="">{% endif %}
+    </div>
+    <strong>{{ template.name }}</strong>
+    <span class="small muted">{{ template.get_audio_profile_display }} · {{ template.get_visual_style_display|lower }}{% if not template.is_active %} · inactif{% endif %}</span>
+  </a>
+  {% empty %}
+  <p class="muted">Aucun modèle pour l'instant. Un administrateur peut en créer un dans l'administration.</p>
+  {% endfor %}
+</div>
+{% endblock %}
