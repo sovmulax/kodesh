@@ -263,18 +263,44 @@ def guess_speaker(text):
     return ranked[0][0]
 
 
+def _shifted(segment, offset):
+    """Un segment (et ses mots) décalé de `offset` secondes."""
+    moved = {**segment, "start": segment["start"] + offset, "end": segment["end"] + offset}
+    if segment.get("words"):
+        moved["words"] = [
+            {**word, "start": word["start"] + offset, "end": word["end"] + offset}
+            if "start" in word and "end" in word else word
+            for word in segment["words"]
+        ]
+    return moved
+
+
+def provisional_segments(sources):
+    """Frise provisoire : les fichiers mis bout à bout, chacun décalé de la durée des précédents.
+
+    En attendant la piste maîtresse (étape 0), c'est sur cette frise que se placent les Shorts.
+    """
+    segments, offset = [], 0.0
+    for source in sources:
+        segments += [_shifted(seg, offset) for seg in source.transcript_segments]
+        last_end = max((seg["end"] for seg in source.transcript_segments), default=0.0)
+        offset += max(source.duration_seconds or 0.0, last_end)
+    return segments
+
+
 def assemble_video(video):
-    """Transcription provisoire, indices et premières propositions pour la vidéo."""
+    """Transcription provisoire, frise provisoire, indices et premières propositions pour la vidéo."""
     sources = chronological([s for s in video_sources(video) if s.transcribed_at])
     kept = flag_sources(video, sources)
     texts = [s.transcript for s in kept if s.transcript.strip()]
-    segments = [seg for s in kept for seg in s.transcript_segments]
+    segments = provisional_segments(kept)
     text = "\n".join(texts)
     hints = themes.analyze(text, segments)
 
     video.transcript = "\n\n".join(f"[{s.original_name}]\n{s.transcript}" for s in kept if s.transcript.strip())
+    video.transcript_segments = segments
     video.theme_hints = hints.to_dict()
-    fields = ["transcript", "theme_hints"]
+    fields = ["transcript", "transcript_segments", "theme_hints"]
     if not video.theme and hints.announced_theme:
         video.theme = hints.announced_theme[:150]
         fields.append("theme")

@@ -107,6 +107,26 @@ class ListeningTests(TestCase):
         self.assertIn("hors_sujet", third.theme_hints)
         self.assertIn("parking", self.video.transcript, "signalé seulement : l'équipe décide")
 
+    def test_the_video_gets_a_provisional_timeline_for_shorts(self):
+        first = self.add("a.m4a", name_recorded_at=timezone.make_aware(datetime.datetime(2026, 12, 6, 10, 0)))
+        second = self.add("b.m4a", name_recorded_at=timezone.make_aware(datetime.datetime(2026, 12, 6, 10, 30)))
+        for source, text in ((first, "La grâce de Dieu relève."), (second, "Amen, que Dieu vous bénisse.")):
+            source.video = self.video
+            source.transcript = text
+            source.transcript_segments = [{"start": 1.0, "end": 5.0, "text": text,
+                                           "words": [{"start": 1.0, "end": 1.5, "word": text.split()[0]}]}]
+            source.transcribed_at = timezone.now()
+            source.save()
+        listening.assemble_video(self.video)
+        self.video.refresh_from_db()
+        starts = [(seg["start"], seg["end"], seg["words"][0]["start"]) for seg in self.video.transcript_segments]
+        self.assertEqual(starts, [(1.0, 5.0, 1.0), (13.0, 17.0, 13.0)], "le second fichier suit le premier (12 s)")
+
+        Video.objects.filter(pk=self.video.pk).update(status=Video.Status.TO_VALIDATE)
+        self.client.force_login(self.video.created_by)
+        page = self.client.get(f"/videos/{self.video.pk}/")
+        self.assertContains(page, "Proposer des extraits avec l'IA")
+
     def test_speaker_tie_gives_no_guess(self):
         Speaker.objects.create(name="Paul Mensah", role="Diacre")
         self.assertIsNone(listening.guess_speaker("Samuel Kouadio puis Paul Mensah"))
