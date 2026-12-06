@@ -25,6 +25,16 @@
   --k-danger-soft: #fbe4e2;
   --k-neutral-soft: #eceae5;
 
+  /* Journal en direct de l'analyse (console sombre) */
+  --k-console-bg: #1d2126;
+  --k-console-text: #e6e3dc;
+  --k-console-muted: #8b9099;
+  --k-console-track: #3a4048;
+  --k-console-ok: #8fd3a5;
+  --k-console-warn: #f3c16b;
+  --k-console-danger: #f29b94;
+  --k-console-accent: #7fb0e0;
+
   --k-radius: 10px;
   --k-radius-sm: 8px;
   --k-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;

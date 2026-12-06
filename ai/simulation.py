@@ -9,14 +9,22 @@ description, les tags et les Shorts sont donc vraisemblables et fidèles au text
 pas intelligents : de quoi développer, faire une démonstration ou tester le circuit,
 jamais publier.
 
+La transcription rapide (API /audio/transcriptions) ne se simule pas de façon
+vraisemblable : chaque morceau d'audio reçoit une phrase qui donne sa durée et dit
+qu'aucun modèle ne l'a écouté. Découpage, envois en parallèle, journal et coût fictif
+fonctionnent comme avec le vrai service.
+
 Pour essayer les messages d'erreur et les modèles de secours, un modèle nommé
 « simulation/erreur-402 » (ou 401, 408, 429, 502, 503) répond par cette erreur. Comme sur
 OpenRouter, le modèle de secours suivant prend alors le relais, sauf pour 401 et 402 qui
 concernent le compte et arrêtent tout.
 """
+import base64
 import json
 import re
 import secrets
+import subprocess
+import tempfile
 import time
 from decimal import Decimal
 
@@ -58,14 +66,17 @@ def handle(request):
     return httpx.Response(status, json=body)
 
 
-def respond(method, path, headers, body, *, write=None):
+def respond(method, path, headers, body, *, write=None, hear=None):
     """Statut et corps JSON qu'OpenRouter renverrait à cette requête.
 
     `headers` : en-têtes (insensibles à la casse) ; `body` : octets de la requête.
     `write(payload)` peut fournir le contenu de la réponse (un dict) à la place du
     rédacteur simulé ; s'il renvoie None, le rédacteur simulé répond.
+    `hear(audio)` peut fournir le texte d'un morceau d'audio à transcrire ; s'il
+    renvoie None, la transcription simulée répond.
     """
-    if method != "POST" or not path.rstrip("/").endswith("/chat/completions"):
+    path = path.rstrip("/")
+    if method != "POST" or not path.endswith(("/chat/completions", "/audio/transcriptions")):
         return _error(404)
     if not (headers.get("Authorization") or "").removeprefix("Bearer ").strip():
         return _error(401)
@@ -73,6 +84,8 @@ def respond(method, path, headers, body, *, write=None):
         payload = json.loads(body or b"{}")
     except ValueError:
         return _error(400, "Request body is not valid JSON")
+    if path.endswith("/audio/transcriptions"):
+        return _transcription(payload, hear)
     if not isinstance(payload, dict) or not payload.get("messages"):
         return _error(400, "Bad Request: 'messages' is required")
 
@@ -138,6 +151,56 @@ def completion(payload, model, content):
             "completion_tokens_details": {"reasoning_tokens": 0},
         },
     }
+
+
+AUDIO_FORMATS = {"wav", "mp3", "flac", "m4a", "ogg", "webm", "aac"}
+# Tarif fictif de la transcription : 0,006 $ la minute.
+TRANSCRIPTION_PRICE_PER_SECOND = Decimal("0.0001")
+
+
+def _transcription(payload, hear):
+    """API /audio/transcriptions : texte brut et usage, sans horodatage."""
+    model = payload.get("model") if isinstance(payload, dict) else None
+    audio = (payload.get("input_audio") or {}) if isinstance(payload, dict) else {}
+    if not model:
+        return _error(400, "[ZodError] model: Required")
+    if audio.get("format") not in AUDIO_FORMATS:
+        return _error(400, "[ZodError] input_audio.format: Invalid enum value")
+    try:
+        data = base64.b64decode(audio.get("data") or "", validate=True)
+    except ValueError:
+        return _error(400, "Invalid base64")
+    if not data:
+        return _error(400, "[ZodError] input_audio.data: Required")
+    match = _FORCED_ERROR_RE.search(model)
+    if match:
+        return _error(int(match.group(1)))
+    seconds = _audio_seconds(data, audio["format"])
+    text = hear(data) if hear else None
+    if text is None:
+        length = f"{seconds:.1f}".replace(".", ",")
+        text = f"Transcription simulée d'un passage de {length} secondes : aucun modèle n'a écouté l'audio."
+    cost = Decimal(str(round(seconds, 3))) * TRANSCRIPTION_PRICE_PER_SECOND
+    return 200, {
+        "text": text,
+        "model": model if model.startswith("simulation/") else f"simulation/{model}",
+        "usage": {"seconds": round(seconds), "cost": float(cost)},
+    }
+
+
+def _audio_seconds(data, audio_format):
+    """Durée d'un morceau d'audio, lue par ffprobe (0 si illisible)."""
+    with tempfile.NamedTemporaryFile(suffix=f".{audio_format}") as fh:
+        fh.write(data)
+        fh.flush()
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", fh.name],
+            capture_output=True, text=True,
+        )
+    try:
+        return float(result.stdout.strip())
+    except ValueError:
+        return 0.0
 
 
 def _error(code, message=None):

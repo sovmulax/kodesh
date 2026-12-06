@@ -25,6 +25,8 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Client OpenRouter : thème, titre, description et tags, propositions de Shorts | Fait (testé avec l'IA simulée, pas encore avec le vrai OpenRouter) |
 | IA simulée (`OPENROUTER_SIMULATION=1`) : tout le circuit sans clé, sans réseau et sans frais | Fait |
 | Transcription locale faster-whisper | Écrite, à essayer sur de vrais enregistrements |
+| Transcription rapide par OpenRouter, au choix lors du dépôt | Fait (testé de bout en bout avec un OpenRouter simulé, pas encore avec le vrai) |
+| Écran d'attente : avancement et journal en direct de l'analyse | Fait |
 | Alignement des deux téléphones, trous, piste maîtresse, parole/musique | **Étape 0** : attend de vrais enregistrements |
 | Traitement audio, rendu vidéo, rendu des Shorts | Après l'étape 0 |
 
@@ -32,7 +34,7 @@ En attendant l'étape 0, un dépôt produit **une** vidéo, sans trou détecté.
 
 ### Retrouver le thème d'une vidéo
 
-Après l'analyse, chaque fichier est transcrit (file `transcription`), puis Kodesh cherche dans le texte, sans IA :
+Après l'analyse, chaque fichier est transcrit (sur le serveur, file `transcription` ; ou par OpenRouter, voir plus bas), puis Kodesh cherche dans le texte, sans IA :
 
 - le **thème annoncé** (« le thème de ce matin, c'est… », « je voudrais vous parler de… ») ;
 - les **références bibliques**, écrites ou dites (« Matthieu dix-huit, à partir du verset vingt et un », « première épître de Jean ») ;
@@ -40,6 +42,20 @@ Après l'analyse, chaque fichier est transcrit (file `transcription`), puis Kode
 - l'**orateur**, parmi les intervenants de la bibliothèque, et la **date du culte**.
 
 Les fichiers datés d'avant le culte sont écartés, ceux qui ne partagent rien avec les autres sont signalés « hors sujet ». Les phrases fantômes que Whisper invente sur la musique (« Sous-titres réalisés par la communauté d'Amara.org ») sont retirées. Ces indices pré-remplissent le thème, les références et l'orateur, puis sont transmis à l'IA « à vérifier » : elle donne le thème quand il n'est pas annoncé, le titre, la description et les tags. Ses références ne remplacent celles du texte que si elles sont plus larges (Matthieu 6:5 devient Matthieu 6:5-13).
+
+### Transcription rapide par OpenRouter (option au dépôt)
+
+Sur le serveur, faster-whisper transcrit sur processeur, un fichier à la fois : compter souvent plus que la durée de l'audio. Au dépôt, l'équipe peut choisir **« Rapide, avec OpenRouter »** : le choix est retenu pour le dépôt suivant. L'option n'apparaît que si OpenRouter est configuré (clé, ou IA simulée) et que la tâche « Transcription rapide des audios » est activée dans l'admin.
+
+- Kodesh repère les pauses de chaque fichier (ffmpeg), le découpe aux pauses en morceaux de 30 s au plus (`OPENROUTER_TRANSCRIPTION_CHUNK_SECONDS`), en MP3 mono 16 kHz, et envoie 6 morceaux à la fois (`OPENROUTER_TRANSCRIPTION_CONCURRENCY`), tous fichiers du dépôt confondus : de nombreux messages vocaux courts vont aussi vite qu'un long enregistrement. Chaque fichier est enregistré dès qu'il est fini. Un dépôt passe par la file `ai`, pas par la file `transcription`.
+- Un morceau en erreur passagère (réseau, 429, panne d'un fournisseur) est renvoyé deux fois, puis confié aux modèles de secours de la tâche. Un morceau perdu n'arrête pas le reste : le fichier est marqué « Transcription incomplète », avec les passages manquants. Clé refusée ou crédit épuisé : tout s'arrête aussitôt.
+- Le modèle se règle dans l'admin (Intelligence artificielle → Tâches d'IA → Transcription rapide des audios), sinon `OPENROUTER_TRANSCRIPTION_MODEL` (`openai/whisper-large-v3` par défaut ; aussi `openai/whisper-large-v3-turbo`, `openai/whisper-1`…). La consommation (secondes d'audio, coût) est comptée par fichier, comme celle de la rédaction.
+- OpenRouter rend du texte sans horodatage : chaque phrase est datée à l'intérieur de son morceau, à proportion de sa longueur. Les pauses sont exactes ; les phrases et les mots sont approximatifs, et la part de parole d'un fichier est affichée « environ ». C'est suffisant pour le thème et le choix des Shorts.
+- **L'audio quitte le serveur** : chaque requête demande des fournisseurs qui ne conservent pas les données (`data_collection: deny`). Sans cette option, rien d'autre que du texte n'est envoyé à OpenRouter.
+
+### Écran d'attente
+
+Après le dépôt, une barre suit l'envoi des fichiers. Puis la page du dépôt affiche, jusqu'à la fin de l'analyse et de la rédaction par l'IA, l'avancement d'ensemble et le **journal** de ce que fait Kodesh, mis à jour toutes les 2 secondes : lecture de chaque fichier (durée, format, date), doublons, fichiers en attente puis transcription de chacun (pourcentage écouté, ou passages transcrits), thème et références trouvés, fichiers écartés, rédaction par l'IA, erreurs. On peut fermer la page et revenir. Une fois l'analyse finie, le journal reste consultable sous le résultat.
 
 ## Développement local
 
@@ -121,7 +137,7 @@ accounts/      utilisateurs, rôles, écrans de gestion des comptes
 library/       assets, intervenants, modèles (gabarits de titre), icônes de l'admin
 productions/   dépôts, fichiers sources, vidéos, trous, passages, Shorts, circuit d'approbation, écrans
 processing/    indices tirés des noms de fichiers, ffprobe, tâche d'analyse
-ai/            transcription, recherche du thème (themes.py), écoute d'un dépôt (listening.py), client OpenRouter, IA simulée (simulation.py), consignes, services de rédaction
+ai/            transcription locale ou rapide (remote_transcription.py), recherche du thème (themes.py), écoute d'un dépôt (listening.py), client OpenRouter, IA simulée (simulation.py), consignes, services de rédaction
 e2e/           test de bout en bout : scénario, fabrication des audios, doublures de Whisper et d'OpenRouter
 deploy/        nginx, démarrage du serveur web
 ```

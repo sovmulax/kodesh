@@ -7,7 +7,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from productions import workflow
+from productions import journal, workflow
 from productions.models import Batch, Video
 
 from . import filename_hints
@@ -68,17 +68,39 @@ def analyze_batch(batch_id):
     except Exception as exc:
         logger.exception("Échec de l'analyse du dépôt %s", batch.pk)
         Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ERROR, error_message=str(exc))
+        journal.note(batch, f"L'analyse s'est arrêtée : {exc}", journal.Level.ERROR)
         raise
 
 
+def _describe(source):
+    parts = [journal.format_seconds(source.duration_seconds)]
+    if source.codec:
+        parts.append(f"{source.codec}{f' {source.sample_rate} Hz' if source.sample_rate else ''}")
+    if source.name_recorded_at:
+        parts.append(f"enregistré le {timezone.localtime(source.name_recorded_at):%d/%m/%Y à %H:%M}")
+    elif source.name_received_on:
+        parts.append(f"reçu par WhatsApp le {source.name_received_on:%d/%m/%Y}")
+    elif source.tag_creation_time:
+        parts.append(f"enregistré le {timezone.localtime(source.tag_creation_time):%d/%m/%Y à %H:%M}")
+    return " · ".join(parts)
+
+
 def _analyze(batch):
+    sources = list(batch.sources.all())
+    journal.note(batch, f"Lecture de {len(sources)} fichier(s) : durée, format, date, empreinte…")
     errors = []
-    for source in batch.sources.all():
+    for source in sources:
         try:
             read_free_hints(source)
         except ProbeError as exc:
             errors.append(f"{source.original_name} : {exc}")
+            journal.note(batch, f"{source.original_name} : illisible ({exc}).", journal.Level.ERROR)
+        else:
+            journal.note(batch, f"{source.original_name} : {_describe(source)}.")
     mark_duplicates(batch)
+    for source in batch.sources.filter(duplicate_of__isnull=False).select_related("duplicate_of"):
+        journal.note(batch, f"{source.original_name} : même contenu que {source.duplicate_of.original_name}, "
+                            "il ne sera pas transcrit une seconde fois.", journal.Level.WARNING)
 
     if errors:
         Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ERROR, error_message="\n".join(errors))
@@ -94,14 +116,18 @@ def _analyze(batch):
         if video.event_date is None:
             video.event_date = guess_event_date(batch.sources.all())
             video.save(update_fields=["event_date", "updated_at"])
+            if video.event_date:
+                journal.note(batch, f"Date du culte déduite des fichiers : {video.event_date:%d/%m/%Y}.")
         if settings.TRANSCRIPTION_ENABLED:
             # Étape 2 : écouter. La vidéo reste « en analyse » jusqu'à la fin de la transcription.
-            from ai.tasks import transcribe_batch
+            from ai.tasks import queue_for, transcribe_batch
 
             Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.TRANSCRIBING)
-            transaction.on_commit(lambda: transcribe_batch.delay(batch.pk))
+            queue = queue_for(batch)
+            transaction.on_commit(lambda: transcribe_batch.apply_async(args=[batch.pk], queue=queue))
         else:
             if video.status == Video.Status.ANALYZING:
                 workflow.analysis_finished(video)
             Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ANALYZED)
+            journal.note(batch, "Analyse terminée (transcription désactivée).", journal.Level.SUCCESS)
     logger.info("Dépôt %s analysé (%s fichiers).", batch.pk, batch.sources.count())

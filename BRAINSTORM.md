@@ -297,9 +297,9 @@ OpenRouter donne accès à de nombreux modèles (Claude, GPT, Gemini, Mistral, L
 - **Réponses structurées** (JSON) : titre, description, tags et extraits de Shorts (début, fin, raison du choix) arrivent sous une forme directement exploitable.
 - **Prompts modifiables** dans l'admin, avec le ton et les consignes de l'organisation.
 - **Suivi du coût** par vidéo et par mois, pour rester dans le budget.
-- **Confidentialité** : seul le texte de la transcription est envoyé, jamais l'audio. Les réglages d'OpenRouter permettent d'exclure les fournisseurs qui conservent ou réutilisent les données.
+- **Confidentialité** : pour la rédaction, seul le texte de la transcription est envoyé. Les réglages d'OpenRouter permettent d'exclure les fournisseurs qui conservent ou réutilisent les données.
 - La clé est stockée dans une variable d'environnement du serveur, **jamais dans le dépôt**.
-- La **transcription reste locale** (faster-whisper) : OpenRouter ne sert qu'à la rédaction.
+- La **transcription est locale** par défaut (faster-whisper). *Décision de décembre 2026* : pour aller plus vite, l'équipe peut choisir au dépôt la **transcription rapide par OpenRouter** (Whisper Large V3 par défaut). L'audio quitte alors le serveur, par morceaux de 30 s, vers des fournisseurs sans conservation des données : c'est un choix fait dépôt par dépôt, jamais imposé.
 
 ### Traitement audio et vidéo
 - **Moteur de rendu** : ffmpeg natif, piloté par des gabarits de commandes générés depuis les modèles.

@@ -1,13 +1,45 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Nouveau dépôt{% endblock %}
 {% block content %}
 <section class="card narrow">
   <h1>Déposer des audios</h1>
   <p class="muted">Déposez ensemble tous les fichiers d'un culte, des deux téléphones, dans n'importe quel ordre : l'outil les remet en ordre.</p>
-  <form method="post" enctype="multipart/form-data">
+  <form method="post" enctype="multipart/form-data" data-upload-progress>
     {% csrf_token %}
-    {{ form.as_p }}
+    {{ form.non_field_errors }}
+    {% for field in form %}{% if field.name != "transcription_engine" %}
+    <p>
+      {{ field.errors }}
+      {{ field.label_tag }} {{ field }}
+      {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
+    </p>
+    {% endif %}{% endfor %}
+
+    {% if form.engine_choices %}
+    <fieldset class="choices">
+      <legend>Transcription</legend>
+      {{ form.transcription_engine.errors }}
+      {% for radio, help in form.engine_choices %}
+      <label class="choice">
+        {{ radio.tag }}
+        <span><strong>{{ radio.choice_label }}</strong><span class="small muted">{{ help }}</span></span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% endif %}
+
     <button type="submit">Déposer et analyser</button>
   </form>
 </section>
+
+<div class="upload-overlay" hidden>
+  <section class="card narrow waiting">
+    <h2>Envoi des fichiers</h2>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span style="width: 0%"></span></div>
+    <p class="small muted" data-upload-status>Préparation…</p>
+    <p class="small muted">Gardez cette page ouverte jusqu'à la fin de l'envoi. L'analyse commence aussitôt après.</p>
+  </section>
+</div>
+<script src="{% static 'js/upload.js' %}" defer></script>
 {% endblock %}

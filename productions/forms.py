@@ -1,8 +1,9 @@
 from django import forms
+from django.conf import settings
 
 from library.models import ProductionTemplate, Speaker
 
-from .models import YOUTUBE_DESCRIPTION_MAX, Video
+from .models import YOUTUBE_DESCRIPTION_MAX, Batch, Video
 
 AUDIO_EXTENSIONS = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".opus", ".flac", ".amr", ".3gp"}
 
@@ -29,6 +30,35 @@ class BatchUploadForm(forms.Form):
     )
     label = forms.CharField(label="Libellé (facultatif)", max_length=150, required=False)
     files = MultipleFileField(label="Fichiers audio des deux téléphones")
+    transcription_engine = forms.ChoiceField(
+        label="Transcription", choices=Batch.TranscriptionEngine.choices, widget=forms.RadioSelect,
+        initial=Batch.TranscriptionEngine.LOCAL, required=False,
+    )
+
+    ENGINE_HELP = {
+        Batch.TranscriptionEngine.LOCAL: "Gratuit. Le serveur écoute tout lui-même : compter longtemps pour un culte "
+                                         "entier (souvent plus d'une heure).",
+        Batch.TranscriptionEngine.OPENROUTER: "Quelques minutes. Payant, coût suivi dans l'administration. "
+                                              "L'audio, découpé en courts passages, est envoyé à un service de "
+                                              "transcription qui ne le conserve pas.",
+    }
+
+    def __init__(self, *args, fast_transcription=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not (fast_transcription and settings.TRANSCRIPTION_ENABLED):
+            del self.fields["transcription_engine"]
+
+    @property
+    def engine_choices(self):
+        """Choix de transcription avec leur explication, pour le gabarit."""
+        field = self["transcription_engine"] if "transcription_engine" in self.fields else None
+        if field is None:
+            return []
+        return [(radio, self.ENGINE_HELP[radio.data["value"]]) for radio in field]
+
+    @property
+    def chosen_engine(self):
+        return self.cleaned_data.get("transcription_engine") or Batch.TranscriptionEngine.LOCAL
 
     def clean_files(self):
         files = self.cleaned_data["files"]

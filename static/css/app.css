@@ -113,3 +113,33 @@ details summary { cursor: pointer; color: var(--k-accent); }
 .message { padding: .6rem .9rem; border-radius: var(--k-radius-sm); margin-bottom: .5rem; background: var(--k-accent-soft); }
 .message.success { background: var(--k-ok-soft); }
 .message.error { background: var(--k-danger-soft); color: var(--k-danger); }
+
+/* Choix de la transcription au dépôt */
+.choice { display: flex; gap: .6rem; align-items: flex-start; border: 1px solid var(--k-line); border-radius: var(--k-radius-sm); padding: .6rem .75rem; margin-bottom: .5rem; cursor: pointer; font-weight: 400; }
+.choice:has(input:checked) { border-color: var(--k-accent); background: var(--k-accent-hover-soft); }
+.choice input { margin: .25rem 0 0; flex: none; }
+.choice > span { display: flex; flex-direction: column; gap: .15rem; }
+fieldset.choices { margin-bottom: 1rem; }
+
+/* Envoi des fichiers */
+.upload-overlay { position: fixed; inset: 0; background: rgba(31, 35, 40, .45); display: grid; place-items: center; padding: 1rem; z-index: 10; }
+.upload-overlay[hidden] { display: none; }
+.upload-overlay .card { width: min(560px, 100%); }
+
+/* Écran d'attente et journal */
+.waiting-head { display: flex; gap: .9rem; align-items: flex-start; }
+.waiting-head > div { flex: 1; min-width: 0; }
+.waiting-head h2 { margin: 0 0 .15rem; }
+.spinner { flex: none; width: 1.4rem; height: 1.4rem; margin-top: .2rem; border-radius: 50%; border: 3px solid var(--k-accent-soft); border-top-color: var(--k-accent); animation: k-spin .9s linear infinite; }
+@keyframes k-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .progress > span { transition: none; } }
+.progress { height: .6rem; margin: .9rem 0 .4rem; background: var(--k-neutral-soft); border-radius: 999px; overflow: hidden; }
+.progress > span { display: block; height: 100%; background: var(--k-accent); border-radius: inherit; transition: width .6s ease; }
+.journal { list-style: none; margin: .75rem 0 0; padding: .6rem .8rem; max-height: 360px; overflow-y: auto; background: var(--k-console-bg); color: var(--k-console-text); border-radius: var(--k-radius-sm); font: .8rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.journal li { display: grid; grid-template-columns: max-content 1fr; gap: .8rem; }
+.journal time { color: var(--k-console-muted); }
+.journal-success .journal-message { color: var(--k-console-ok); }
+.journal-warning .journal-message { color: var(--k-console-warn); }
+.journal-error .journal-message { color: var(--k-console-danger); }
+.mini-progress { display: inline-block; width: 6rem; height: .4rem; margin-left: .6rem; vertical-align: middle; background: var(--k-console-track); border-radius: 999px; overflow: hidden; }
+.mini-progress > span { display: block; height: 100%; background: var(--k-console-accent); }
