@@ -1,3 +1,5 @@
 # Worker : base commune + transcription locale
 -r requirements.txt
 faster-whisper~=1.1
+# PyAV 19 a retiré l'argument metadata_errors qu'utilise faster-whisper 1.2 pour ouvrir l'audio
+av<19
