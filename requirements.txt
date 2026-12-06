@@ -1,5 +1,6 @@
 # Application web et worker (base commune)
 django~=6.1
+django-environ~=0.14
 celery[redis]~=5.7
 httpx~=0.29
 psycopg[binary]~=3.2
