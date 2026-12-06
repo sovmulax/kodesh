@@ -49,6 +49,14 @@ def engine_label(batch):
     return f"sur le serveur (faster-whisper, modèle {settings.WHISPER_MODEL})"
 
 
+def retry_transcription(batch):
+    """Relance l'écoute d'un dépôt : seuls les fichiers en échec sont transcrits à nouveau."""
+    batch.sources.exclude(transcription_error="").update(transcribed_at=None)
+    Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.TRANSCRIBING)
+    queue = queue_for(batch)
+    transaction.on_commit(lambda: transcribe_batch.apply_async(args=[batch.pk], queue=queue))
+
+
 @shared_task
 def transcribe_batch(batch_id):
     """Écoute un dépôt : transcription de chaque fichier, thème, puis la vidéo passe « à valider »."""
@@ -88,13 +96,15 @@ def transcribe_batch(batch_id):
         video.refresh_from_db()
         if failures:
             names = ", ".join(getattr(s, "original_name", "assemblage") for s in failures)
-            workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Fichiers non transcrits : {names}.")
+            workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Fichiers non transcrits : {names}.",
+                         task=VideoEvent.Task.TRANSCRIPTION)
         if partial:
             names = ", ".join(s.original_name for s in partial)
-            workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Transcription incomplète : {names}.")
+            workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment=f"Transcription incomplète : {names}.",
+                         task=VideoEvent.Task.TRANSCRIPTION)
         if hints is not None and video.transcript:
             summary = _summary(video, hints)
-            workflow.log(video, VideoEvent.Action.TRANSCRIBED, comment=summary)
+            workflow.log(video, VideoEvent.Action.TRANSCRIBED, comment=summary, task=VideoEvent.Task.TRANSCRIPTION)
             speaker = f" · orateur : {video.speaker}" if video.speaker else ""
             journal.note(batch, f"Vidéo prête à relire. {summary.rstrip('.')}{speaker}.", journal.Level.SUCCESS)
         else:
@@ -126,14 +136,15 @@ def _summary(video, hints):
 def _run(service, video_id, user_id):
     video = Video.objects.get(pk=video_id)
     user = _user(user_id)
-    key = f"ia:{service.__name__.removeprefix('generate_').removeprefix('propose_')}:{video.pk}"
+    kind = service.__name__.removeprefix("generate_").removeprefix("propose_")
+    key = f"ia:{kind}:{video.pk}"
     pending = video.batch.log_entries.filter(key=key, progress__lt=1).exists()
     try:
         service(video, user=user)
     except Exception as exc:
         # L'équipe voit l'échec dans l'historique de la vidéo (et dans le journal du dépôt s'il l'attend).
         logger.exception("Échec de la tâche d'IA sur la vidéo %s", video_id)
-        workflow.log(video, VideoEvent.Action.AI_FAILED, user=user, comment=str(exc)[:500])
+        workflow.log(video, VideoEvent.Action.AI_FAILED, user=user, comment=str(exc)[:500], task=kind)
         if pending:
             journal.progress(video.batch_id, key, f"L'IA n'a pas pu répondre : {str(exc)[:300]}", 1,
                              level=journal.Level.ERROR)

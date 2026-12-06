@@ -139,6 +139,7 @@ def generate_metadata(video, *, user=None, client=None):
             video,
             VideoEvent.Action.AI_GENERATED,
             user=user,
+            task=VideoEvent.Task.METADATA,
             comment=f"Thème « {theme} », titre, description et tags proposés." if theme else
             "Titre, description et tags proposés.",
         )
@@ -240,7 +241,8 @@ def propose_shorts(video, *, user=None, client=None):
             for start, end, item in candidates
         ]
         workflow.log(
-            video, VideoEvent.Action.AI_GENERATED, user=user, comment=f"{len(created)} Short(s) proposé(s)."
+            video, VideoEvent.Action.AI_GENERATED, user=user, comment=f"{len(created)} Short(s) proposé(s).",
+            task=VideoEvent.Task.SHORTS,
         )
     return created
 

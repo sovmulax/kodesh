@@ -369,9 +369,17 @@ class VideoEvent(models.Model):
         SENT_BACK = "sent_back", "Renvoyée"
         PUBLISHED = "published", "Marquée publiée"
 
+    class Task(models.TextChoices):
+        """Tâche automatique concernée, pour pouvoir relancer celles qui ont échoué."""
+
+        TRANSCRIPTION = "transcription", "Transcription"
+        METADATA = "metadata", "Thème, titre, description et tags"
+        SHORTS = "shorts", "Extraits pour les Shorts"
+
     video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="events")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     action = models.CharField("action", max_length=32, choices=Action.choices)
+    task = models.CharField("tâche", max_length=16, choices=Task.choices, blank=True)
     comment = models.TextField("commentaire", blank=True)
     created_at = models.DateTimeField("le", auto_now_add=True)
 

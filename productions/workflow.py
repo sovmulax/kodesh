@@ -48,8 +48,8 @@ def _transition(video, new_status, *, user, action, comment="", **fields):
     return video
 
 
-def log(video, action, *, user=None, comment=""):
-    return VideoEvent.objects.create(video=video, user=user, action=action, comment=comment)
+def log(video, action, *, user=None, comment="", task=""):
+    return VideoEvent.objects.create(video=video, user=user, action=action, comment=comment, task=task)
 
 
 @transaction.atomic

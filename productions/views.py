@@ -123,6 +123,7 @@ def _video_context(request, video, **extra):
         "send_back_form": SendBackForm(),
         "publish_form": PublishForm(),
         "ai_simulated": settings.OPENROUTER_SIMULATION,
+        "retryable_events": _retryable_events(video),
     }
     context.update(extra)
     return context
@@ -214,6 +215,8 @@ def video_ai(request, pk, kind):
     video = get_object_or_404(Video, pk=pk)
     if not request.user.has_perm(workflow.EDIT_PERMISSION):
         raise PermissionDenied
+    if kind == VideoEvent.Task.TRANSCRIPTION:
+        return _retry_transcription(request, video)
     task = {"metadata": ai_tasks.generate_metadata, "shorts": ai_tasks.propose_shorts}.get(kind)
     if task is None:
         raise Http404
@@ -226,6 +229,30 @@ def video_ai(request, pk, kind):
         transaction.on_commit(lambda: task.delay(video.pk, user_id))
         messages.info(request, "L'IA travaille. Rechargez la page dans une minute ; l'historique indiquera le résultat.")
     return redirect("productions:video_detail", pk=video.pk)
+
+
+def _retry_transcription(request, video):
+    batch = video.batch
+    if not settings.TRANSCRIPTION_ENABLED:
+        messages.error(request, "La transcription est désactivée sur ce serveur.")
+    elif not video.is_editable:
+        messages.error(request, "Cette vidéo n'est plus modifiable.")
+    elif batch.status != Batch.Status.ANALYZED:
+        messages.error(request, "Le dépôt est encore en cours d'analyse : attendez la fin avant de relancer.")
+    else:
+        ai_tasks.retry_transcription(batch)
+        messages.info(request, "Transcription relancée pour les fichiers en échec. Suivez l'avancement dans le journal du dépôt.")
+        return redirect("productions:batch_detail", pk=batch.pk)
+    return redirect("productions:video_detail", pk=video.pk)
+
+
+def _retryable_events(video):
+    """Pour chaque tâche automatique, son dernier événement s'il s'agit d'un échec."""
+    failures = {VideoEvent.Action.AI_FAILED, VideoEvent.Action.TRANSCRIPTION_FAILED}
+    latest = {}
+    for event in video.events.exclude(task="").only("pk", "task", "action"):  # du plus récent au plus ancien
+        latest.setdefault(event.task, event)
+    return {event.pk for event in latest.values() if event.action in failures}
 
 
 @login_required

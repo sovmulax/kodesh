@@ -7,7 +7,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from productions.models import Batch, Gap, Short, Video
+from productions import workflow
+from productions.models import Batch, Gap, Short, Video, VideoEvent
 
 from . import factories
 
@@ -117,6 +118,50 @@ class ViewTests(TestCase):
         with mock.patch("productions.views.ai_tasks") as tasks, self.captureOnCommitCallbacks(execute=True):
             self.client.post(reverse("productions:video_ai", args=[video.pk, "metadata"]))
         tasks.generate_metadata.delay.assert_called_once_with(video.pk, self.member.pk)
+
+    def test_retry_button_only_on_latest_failure(self):
+        video = factories.video(user=self.member, transcript="Bonjour à tous")
+        failed = workflow.log(video, VideoEvent.Action.AI_FAILED, comment="Erreur 404", task=VideoEvent.Task.METADATA)
+        retry_url = reverse("productions:video_ai", args=[video.pk, "metadata"])
+        self.client.force_login(self.member)
+        response = self.client.get(reverse("productions:video_detail", args=[video.pk]))
+        self.assertEqual(response.context["retryable_events"], {failed.pk})
+        self.assertContains(response, "Relancer")
+
+        workflow.log(video, VideoEvent.Action.AI_GENERATED, comment="Titre proposé.", task=VideoEvent.Task.METADATA)
+        response = self.client.get(reverse("productions:video_detail", args=[video.pk]))
+        self.assertEqual(response.context["retryable_events"], set())
+        self.assertNotContains(response, "Relancer")
+
+        with mock.patch("productions.views.ai_tasks") as tasks, self.captureOnCommitCallbacks(execute=True):
+            self.client.post(retry_url)
+        tasks.generate_metadata.delay.assert_called_once_with(video.pk, self.member.pk)
+
+    def test_retry_transcription(self):
+        video = factories.video(user=self.member)
+        failed = factories.source(video, "Voice 001.m4a")
+        done = factories.source(video, "Voice 002.m4a")
+        SourceFile = type(failed)
+        SourceFile.objects.filter(pk=failed.pk).update(transcription_error="Fichier illisible")
+        SourceFile.objects.filter(pk=done.pk).update(transcribed_at="2026-12-06T20:00:00Z", transcript="ok")
+        workflow.log(video, VideoEvent.Action.TRANSCRIPTION_FAILED, comment="Fichiers non transcrits : Voice 001.m4a.",
+                     task=VideoEvent.Task.TRANSCRIPTION)
+        self.client.force_login(self.member)
+        url = reverse("productions:video_ai", args=[video.pk, "transcription"])
+        with mock.patch("ai.tasks.transcribe_batch") as task, self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(url)
+        self.assertRedirects(response, reverse("productions:batch_detail", args=[video.batch_id]),
+                             fetch_redirect_response=False)
+        task.apply_async.assert_called_once_with(args=[video.batch_id], queue="transcription")
+        video.batch.refresh_from_db()
+        self.assertEqual(video.batch.status, Batch.Status.TRANSCRIBING)
+        done.refresh_from_db()
+        self.assertIsNotNone(done.transcribed_at)  # les fichiers réussis ne sont pas réécoutés
+
+        # Pas de seconde relance tant que le dépôt est en cours.
+        with mock.patch("ai.tasks.transcribe_batch") as task:
+            self.client.post(url)
+        task.apply_async.assert_not_called()
 
     def test_short_update(self):
         video = factories.video(user=self.member)

@@ -182,6 +182,11 @@
         <li><strong>{{ event.get_action_display }}</strong>
           <span class="muted">· {{ event.created_at|date:"j/m H:i" }}{% if event.user %} · {{ event.user.get_full_name|default:event.user.username }}{% endif %}</span>
           {% if event.comment %}<div>{{ event.comment|linebreaksbr }}</div>{% endif %}
+          {% if can_edit and event.pk in retryable_events %}
+          <form method="post" action="{% url 'productions:video_ai' video.pk event.task %}" class="inline">
+            {% csrf_token %}<button type="submit" class="secondary small">Relancer</button>
+          </form>
+          {% endif %}
         </li>
         {% empty %}<li class="muted">Rien pour l'instant.</li>{% endfor %}
       </ul>
