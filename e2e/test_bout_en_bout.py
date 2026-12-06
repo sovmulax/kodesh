@@ -8,6 +8,8 @@ Le scénario (e2e/scenario.py) décrit les fichiers ; e2e/audio.py les fabrique.
 Par défaut, deux services sont remplacés par des doublures (e2e/fakes.py) :
 - la transcription (Whisper) : elle rend ce que le scénario prévoit qu'on « entend » ;
 - OpenRouter : un faux serveur HTTP qui rejoue une réponse type et garde les requêtes.
+  Il transcrit aussi les morceaux d'audio envoyés quand l'équipe choisit, au dépôt, la
+  transcription rapide par OpenRouter.
 
 Avec les vrais services, les mêmes vérifications s'appliquent (elles portent sur le
 sens, pas sur un texte exact) :
@@ -22,7 +24,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from unittest import skipIf
+from unittest import mock, skipIf
 
 from django.core.files import File
 from django.test import TestCase, override_settings
@@ -35,7 +37,7 @@ from ai.tasks import transcribe_video
 from ai.themes import fold
 from config.celery import app as celery_app
 from library.models import Asset, ProductionTemplate, Speaker
-from productions import workflow
+from productions import journal, workflow
 from productions.models import Batch, Short, Video, VideoEvent
 
 from . import audio, fakes, report
@@ -61,8 +63,8 @@ class BoutEnBoutTests(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.audio_dir, manifest = audio.build()
-        fakes.use_manifest(manifest)
+        cls.audio_dir, cls.manifest = audio.build()
+        fakes.use_manifest(cls.manifest)
         cls.media = tempfile.mkdtemp(prefix="kodesh-e2e-media-")
         overrides = {
             "MEDIA_ROOT": cls.media,
@@ -122,15 +124,19 @@ class BoutEnBoutTests(TestCase):
 
     # --- Outils -----------------------------------------------------------------------
 
-    def upload(self, template, names, label):
-        """Le membre dépose les fichiers par le formulaire ; analyse, écoute et IA s'enchaînent."""
+    def upload(self, template, names, label, engine=None):
+        """Le membre dépose les fichiers par le formulaire ; analyse, écoute et IA s'enchaînent.
+
+        `engine` : « openrouter » pour cocher la transcription rapide (sinon, sur le serveur).
+        """
         self.client.force_login(self.member)
         handles = [open(self.audio_dir / name, "rb") for name in names]
+        data = {"template": template.pk, "label": label, "files": handles}
+        if engine:
+            data["transcription_engine"] = engine
         try:
             with self.captureOnCommitCallbacks(execute=True):
-                response = self.client.post(
-                    reverse("productions:batch_create"), {"template": template.pk, "label": label, "files": handles}
-                )
+                response = self.client.post(reverse("productions:batch_create"), data)
         finally:
             for handle in handles:
                 handle.close()
@@ -154,8 +160,11 @@ class BoutEnBoutTests(TestCase):
         data.update(changes)
         return data
 
-    def ai_requests(self):
-        return [r["payload"] for r in self.fake_ai.requests] if self.fake_ai else []
+    def ai_requests(self, path="/chat/completions"):
+        """Requêtes reçues par le faux OpenRouter : la rédaction, ou `path` (/audio/transcriptions)."""
+        if not self.fake_ai:
+            return []
+        return [r["payload"] for r in self.fake_ai.requests if r["path"].endswith(path)]
 
     @staticmethod
     def user_prompt(payload):
@@ -377,6 +386,75 @@ class BoutEnBoutTests(TestCase):
             self.assertEqual(len(self.ai_requests()), 2)
             self.assertIn("Orateur : Paul Mensah (Diacre)", self.user_prompt(self.ai_requests()[-1]))
         report.record("Étude biblique du mercredi 9 décembre", batch, video, self.ai_requests())
+
+    # --- Transcription rapide par OpenRouter, choisie au dépôt -------------------------
+
+    def test_transcription_rapide_par_openrouter(self):
+        if self.fake_ai:
+            self.fake_ai.learn_chunks(self.audio_dir, self.manifest)
+        with mock.patch("ai.transcription.transcribe_file") as local:
+            batch = self.upload(self.culte_template, CULTE, "Culte du 6 décembre (rapide)", engine="openrouter")
+        local.assert_not_called()
+
+        # 1. Les mêmes fichiers, transcrits par morceaux : le thème est retrouvé de la même façon.
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, Batch.Status.ANALYZED, batch.error_message)
+        self.assertEqual(batch.transcription_engine, Batch.TranscriptionEngine.OPENROUTER)
+        sources = {s.original_name: s for s in batch.sources.all()}
+        self.assertIsNone(sources["AUD-20261206-WA0008.opus"].transcribed_at, "un doublon n'est pas envoyé")
+        for name, source in sources.items():
+            if source.duplicate_of_id:
+                continue
+            self.assertIsNotNone(source.transcribed_at, name)
+            self.assertEqual(source.transcription_error, "", name)
+            ends = [seg["end"] for seg in source.transcript_segments]
+            self.assertEqual(ends, sorted(ends), f"{name} : segments dans l'ordre")
+            self.assertLessEqual(ends[-1], source.duration_seconds + 0.05, name)
+        self.assertNotIn("amara", sources["20261206_095812.m4a"].transcript.lower(),
+                         "la phrase fantôme est retirée sans emporter la parole du même morceau")
+        self.assertIn("Levons-nous et chantons", sources["20261206_095812.m4a"].transcript)
+        partie_1 = sources["20261206_101640.m4a"].hints
+        self.assertIn("pardonner comme dieu nous a pardonne", fold(partie_1.announced_theme))
+        self.assertIn("Écarté de la vidéo", sources["PTT-20261205-WA0003.opus"].theme_hints.get("ecarte", ""))
+
+        video = batch.videos.get()
+        self.assertEqual(video.status, Video.Status.TO_VALIDATE)
+        self.assertEqual(video.speaker, self.pastor)
+        self.assertIn("pardon", fold(video.theme))
+        for ref in ("Matthieu 18:21-35", "Éphésiens 4:32", "Colossiens 3:13"):
+            self.assertIn(ref, video.bible_references)
+        self.assertNotIn("partitions", video.transcript)
+        self.assertTrue(video.title, "l'IA a rédigé le titre")
+
+        # 2. Ce qui a été envoyé, et ce que cela coûte
+        usages = AIUsage.objects.filter(video=video, task_key="transcription")
+        self.assertEqual(usages.count(), 5, "une ligne de consommation par fichier transcrit")
+        self.assertTrue(all(u.audio_seconds for u in usages))
+        if self.fake_ai:
+            sent = self.ai_requests("/audio/transcriptions")
+            self.assertGreater(len(sent), 5, "les fichiers longs sont envoyés en plusieurs morceaux")
+            self.assertEqual(self.fake_ai.unknown_chunks, 0, "chaque morceau envoyé est découpé comme prévu")
+            for payload in sent:
+                self.assertEqual(payload["input_audio"]["format"], "mp3")
+                self.assertEqual(payload["language"], "fr")
+                self.assertEqual(payload["provider"]["data_collection"], "deny")
+            self.assertEqual(len(self.ai_requests()), 1, "puis une seule demande de rédaction")
+
+        # 3. Le journal raconte toute l'analyse ; il reste lisible une fois l'analyse finie.
+        messages = list(batch.log_entries.values_list("message", flat=True))
+        self.assertIn("Transcription : rapide, avec OpenRouter.", messages[0])
+        self.assertTrue(any(m.startswith("Lecture de 6 fichier(s)") for m in messages), messages)
+        self.assertTrue(any("même contenu que PTT-20261206-WA0007.opus" in m for m in messages), messages)
+        self.assertTrue(any(m.startswith("Transcription de 5 fichier(s)") and "avec OpenRouter" in m
+                            for m in messages), messages)
+        self.assertEqual(sum(" : transcrit en " in m for m in messages), 5, messages)
+        self.assertTrue(any(m.startswith("Vidéo prête à relire.") for m in messages), messages)
+        self.assertTrue(any(m.startswith("L'IA propose le titre") for m in messages), messages)
+        self.assertFalse(journal.is_working(batch))
+        page = self.client.get(reverse("productions:batch_detail", args=[batch.pk]))
+        self.assertContains(page, "Journal de l'analyse")
+        self.assertNotContains(page, 'hx-trigger="every 2s"')
+        report.record("Culte du 6 décembre, transcription rapide par OpenRouter", batch, video, self.ai_requests())
 
     # --- Sans IA configurée : le thème annoncé est quand même retrouvé ----------------
 

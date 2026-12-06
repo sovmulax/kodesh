@@ -28,9 +28,18 @@ class Batch(models.Model):
         ANALYZED = "analyzed", "Analysé"
         ERROR = "error", "Erreur"
 
+    class TranscriptionEngine(models.TextChoices):
+        LOCAL = "local", "Sur le serveur"
+        OPENROUTER = "openrouter", "Rapide, avec OpenRouter"
+
+    BUSY_STATUSES = {Status.UPLOADED, Status.ANALYZING, Status.TRANSCRIBING}
+
     label = models.CharField("libellé", max_length=150, blank=True)
     template = models.ForeignKey(ProductionTemplate, verbose_name="modèle", on_delete=models.PROTECT)
     status = models.CharField("statut", max_length=16, choices=Status.choices, default=Status.UPLOADED)
+    transcription_engine = models.CharField(
+        "transcription", max_length=16, choices=TranscriptionEngine.choices, default=TranscriptionEngine.LOCAL
+    )
     error_message = models.TextField("erreur", blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, verbose_name="déposé par", on_delete=models.PROTECT, related_name="batches"
@@ -42,8 +51,47 @@ class Batch(models.Model):
         verbose_name_plural = "dépôts"
         ordering = ["-created_at"]
 
+    @property
+    def engine_phrase(self):
+        """Le moteur de transcription, à placer dans une phrase : « rapide, avec OpenRouter »."""
+        label = self.get_transcription_engine_display()
+        return label[:1].lower() + label[1:]
+
     def __str__(self):
         return self.label or f"Dépôt du {self.created_at:%d/%m/%Y %H:%M}"
+
+
+class BatchLogEntry(models.Model):
+    """Une ligne du journal d'un dépôt : ce que Kodesh fait, affiché en direct pendant l'analyse."""
+
+    class Level(models.TextChoices):
+        INFO = "info", "Information"
+        SUCCESS = "success", "Réussite"
+        WARNING = "warning", "Attention"
+        ERROR = "error", "Erreur"
+
+    batch = models.ForeignKey(Batch, verbose_name="dépôt", on_delete=models.CASCADE, related_name="log_entries")
+    level = models.CharField("niveau", max_length=16, choices=Level.choices, default=Level.INFO)
+    message = models.TextField("message")
+    # Une ligne avec une clé est mise à jour sur place (progression d'une étape).
+    key = models.CharField("clé", max_length=64, blank=True)
+    progress = models.FloatField("avancement (0 à 1)", null=True, blank=True)
+    weight = models.FloatField("poids dans l'avancement", default=0)
+    created_at = models.DateTimeField("le", auto_now_add=True)
+    updated_at = models.DateTimeField("mis à jour le", auto_now=True)
+
+    class Meta:
+        verbose_name = "ligne du journal"
+        verbose_name_plural = "journal des dépôts"
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["batch", "key"], condition=~models.Q(key=""), name="journal_cle_unique_par_depot"
+            )
+        ]
+
+    def __str__(self):
+        return self.message
 
 
 class SourceFile(models.Model):

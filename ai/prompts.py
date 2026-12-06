@@ -67,4 +67,6 @@ SHORTS_SCHEMA = {
 DEFAULT_TASKS = {
     "metadata": {"system_prompt": METADATA_SYSTEM_PROMPT, "temperature": 0.4, "max_output_tokens": 1500},
     "shorts": {"system_prompt": SHORTS_SYSTEM_PROMPT, "temperature": 0.3, "max_output_tokens": 2000},
+    # Transcription : le modèle ne reçoit que l'audio, ni consignes ni limite de réponse.
+    "transcription": {"system_prompt": "", "temperature": 0.0, "max_output_tokens": 0},
 }

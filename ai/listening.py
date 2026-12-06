@@ -15,14 +15,17 @@ aucune référence avec les autres est seulement signalé : c'est à l'équipe d
 import datetime
 import logging
 import re
+import time
 from collections import Counter
 
 from django.utils import timezone
 
 from library.models import Speaker
 from processing.dating import source_date
+from productions import journal
 
-from . import themes, transcription
+from . import remote_transcription, themes, transcription
+from .models import AITask, AIUsage
 
 logger = logging.getLogger(__name__)
 
@@ -35,24 +38,126 @@ def sources_to_listen(batch):
     return [s for s in batch.sources.order_by("created_at", "pk") if s.duplicate_of_id is None]
 
 
+def _line(source):
+    """Clé de la ligne du journal qui suit la transcription d'un fichier."""
+    return f"transcription:{source.pk}"
+
+
+def announce(sources):
+    """Une ligne « en attente » par fichier à transcrire : l'équipe voit d'emblée ce qui vient."""
+    for source in sources:
+        journal.progress(source.batch_id, _line(source), f"{source.original_name} : en attente", 0,
+                         weight=source.duration_seconds or 0)
+
+
 def transcribe_source(source):
-    """Transcrit un fichier et calcule ses indices de thème. Une erreur est notée, pas levée."""
+    """Transcrit un fichier sur le serveur (faster-whisper) et calcule ses indices de thème.
+
+    Une erreur est notée, pas levée. L'avancement et le résultat s'écrivent dans le journal.
+    """
+    name = source.original_name
+    journal.progress(source.batch_id, _line(source), f"{name} : transcription…", 0,
+                     weight=source.duration_seconds or 0)
+    started = time.monotonic()
+
+    def advanced(fraction):
+        journal.progress(source.batch_id, _line(source), f"{name} : {fraction:.0%} écouté", fraction)
+
     try:
-        text, segments = transcription.transcribe_file(source.file.path)
+        text, segments = transcription.transcribe_file(source.file.path, on_progress=advanced)
     except Exception as exc:  # moteur absent, fichier illisible…
         logger.exception("Transcription impossible : %s", source)
-        source.transcription_error = str(exc)[:1000] or exc.__class__.__name__
-        source.save(update_fields=["transcription_error"])
+        _failed(source, exc)
         return False
+    _save(source, text, segments, started=started)
+    return True
+
+
+def transcribe_with_openrouter(sources, video=None):
+    """Transcription rapide de plusieurs fichiers à la fois, par OpenRouter.
+
+    Les morceaux de tous les fichiers se partagent les envois simultanés ; chaque fichier
+    est enregistré, avec ses indices de thème et sa consommation, dès qu'il est fini.
+    Une erreur est notée, pas levée.
+    """
+    waiting = {source.pk: source for source in sources}
+    started = {}
+
+    def advanced(pk, done, total):
+        source = waiting[pk]
+        started.setdefault(pk, time.monotonic())
+        # Une écriture par passage, sans filtre : un passage peut se faire attendre.
+        journal.progress(source.batch_id, _line(source),
+                         f"{source.original_name} : {done} passage(s) transcrit(s) sur {total}",
+                         done / total if total else 1, min_interval=0)
+
+    def finished(pk, result, error):
+        source = waiting.pop(pk)
+        if error is not None:
+            logger.warning("Transcription impossible : %s (%s)", source, error)
+            _failed(source, error)
+            return
+        _record_usage(video, result.usage, source.duration_seconds)
+        segments = transcription.clean_segments(result.segments)
+        _save(source, transcription.join_segments(segments), segments, note=result.failure_note,
+              started=started.get(pk))
+
+    try:
+        remote_transcription.transcribe_many(
+            [(source.pk, source.file.path, source.duration_seconds or 0) for source in sources],
+            on_progress=advanced, on_done=finished,
+        )
+    except Exception as exc:  # tâche désactivée, clé refusée, crédit épuisé…
+        logger.exception("Transcription rapide interrompue")
+        for source in list(waiting.values()):
+            _failed(source, exc)
+
+
+def _failed(source, exc):
+    source.transcription_error = str(exc)[:1000] or exc.__class__.__name__
+    source.save(update_fields=["transcription_error"])
+    journal.progress(source.batch_id, _line(source),
+                     f"{source.original_name} : transcription impossible. {source.transcription_error}", 1,
+                     level=journal.Level.ERROR)
+
+
+def _save(source, text, segments, *, note="", started=None):
+    """Enregistre la transcription d'un fichier et ses indices de thème ; l'annonce au journal."""
+    hints = themes.analyze(text, segments)
     source.transcript = text
     source.transcript_segments = segments
-    source.theme_hints = themes.analyze(text, segments).to_dict()
-    source.transcription_error = ""
+    source.theme_hints = hints.to_dict()
+    source.transcription_error = note[:1000]
     source.transcribed_at = timezone.now()
     source.save(
         update_fields=["transcript", "transcript_segments", "theme_hints", "transcription_error", "transcribed_at"]
     )
-    return True
+    found = [f"{hints.word_count} mots"]
+    if hints.announced_theme:
+        found.append(f"thème annoncé « {hints.announced_theme} »")
+    if hints.references:
+        found.append("références : " + ", ".join(hints.reference_list(3)))
+    took = f" en {journal.format_seconds(time.monotonic() - started)}" if started is not None else ""
+    message = f"{source.original_name} : transcrit{took} · " + " · ".join(found)
+    if note:
+        message += f". Attention : {note}"
+    journal.progress(source.batch_id, _line(source), message, 1,
+                     level=journal.Level.WARNING if note else journal.Level.SUCCESS)
+
+
+def _record_usage(video, usage, duration):
+    """Une ligne de consommation par fichier transcrit par OpenRouter (et non par morceau)."""
+    if not usage.models:
+        return
+    AIUsage.objects.create(
+        video=video,
+        task_key=AITask.Key.TRANSCRIPTION,
+        model=usage.model,
+        prompt_tokens=usage.input_tokens,
+        completion_tokens=usage.output_tokens,
+        audio_seconds=usage.seconds or duration,
+        cost=usage.cost,
+    )
 
 
 def chronological(sources):

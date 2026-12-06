@@ -10,13 +10,16 @@ from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.utils import timezone
 from django.utils._os import safe_join
 from django.views.decorators.http import require_POST
 
+from ai import services as ai_services
 from ai import tasks as ai_tasks
+from ai.models import AITask
 from processing.tasks import analyze_batch
 
-from . import workflow
+from . import journal, workflow
 from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm
 from .models import Batch, Gap, Short, SourceFile, Video, VideoEvent
 
@@ -57,17 +60,28 @@ def dashboard(request):
 @login_required
 @permission_required("productions.add_batch", raise_exception=True)
 def batch_create(request):
-    form = BatchUploadForm(request.POST or None, request.FILES or None)
+    fast = ai_services.is_ready(AITask.Key.TRANSCRIPTION)
+    initial = {"transcription_engine": request.session.get("transcription_engine", Batch.TranscriptionEngine.LOCAL)}
+    form = BatchUploadForm(request.POST or None, request.FILES or None, fast_transcription=fast, initial=initial)
     if request.method == "POST" and form.is_valid():
+        engine = form.chosen_engine
         with transaction.atomic():
             batch = Batch.objects.create(
-                template=form.cleaned_data["template"], label=form.cleaned_data["label"], created_by=request.user
+                template=form.cleaned_data["template"], label=form.cleaned_data["label"], created_by=request.user,
+                transcription_engine=engine,
             )
-            for uploaded in form.cleaned_data["files"]:
+            files = form.cleaned_data["files"]
+            for uploaded in files:
                 SourceFile.objects.create(
                     batch=batch, file=uploaded, original_name=uploaded.name, size_bytes=uploaded.size
                 )
+            size = f"{sum(f.size for f in files) / 1_000_000:.1f}".replace(".", ",")
+            who = request.user.get_full_name() or request.user.username
+            journal.note(batch, f"{len(files)} fichier(s) reçu(s), {size} Mo, déposé(s) par {who}. "
+                                f"Transcription : {batch.engine_phrase}.")
             transaction.on_commit(lambda: analyze_batch.delay(batch.pk))
+        if fast:
+            request.session["transcription_engine"] = engine
         messages.success(request, f"{batch.sources.count()} fichier(s) déposé(s). L'analyse démarre.")
         return redirect("productions:batch_detail", pk=batch.pk)
     return render(request, "productions/batch_form.html", {"form": form})
@@ -76,10 +90,17 @@ def batch_create(request):
 @login_required
 def batch_detail(request, pk):
     batch = get_object_or_404(Batch.objects.select_related("template", "created_by"), pk=pk)
+    sources = list(batch.sources.select_related("duplicate_of"))
+    working = journal.is_working(batch)
     context = {
         "batch": batch,
-        "sources": batch.sources.select_related("duplicate_of"),
+        "sources": sources,
         "videos": batch.videos.all(),
+        "working": working,
+        "log": batch.log_entries.all(),
+        "progress": journal.overall_progress(batch, sources) if working else 1,
+        "current_step": journal.current_step(batch) if working else "",
+        "elapsed": journal.format_seconds((timezone.now() - batch.created_at).total_seconds()),
     }
     template = "productions/batch_detail.html#status" if _is_htmx(request) else "productions/batch_detail.html"
     return render(request, template, context)

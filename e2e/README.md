@@ -1,6 +1,6 @@
 # Test de bout en bout
 
-Deux dépôts réalistes traversent toute l'application, du dépôt par un membre à la publication, et le test vérifie que Kodesh retrouve **de quoi parle chaque fichier et chaque vidéo** à partir des transcriptions.
+Deux dépôts réalistes traversent toute l'application, du dépôt par un membre à la publication, et le test vérifie que Kodesh retrouve **de quoi parle chaque fichier et chaque vidéo** à partir des transcriptions. Le culte est déposé une seconde fois avec la **transcription rapide par OpenRouter** : le thème doit être retrouvé de la même façon.
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
@@ -40,6 +40,8 @@ Un troisième test coupe l'IA : le thème annoncé suffit à remplir la fiche, l
 - La requête envoyée à l'IA : indices « à vérifier », réponse au format JSON imposé, fournisseurs sans conservation des données.
 - Les Shorts : nombre et durées demandés par le modèle, extraits qui ne se chevauchent pas, sous-titres, un extrait retenu.
 - Le circuit : rendu (simulé avec ffmpeg), renvoi pour corrections, approbation, téléchargement, publication, historique complet.
+- La transcription rapide : faster-whisper n'est pas appelé, chaque fichier est découpé aux pauses et envoyé par morceaux (MP3, français, fournisseurs sans conservation des données), la phrase fantôme est retirée sans emporter la parole du même morceau, une consommation est comptée par fichier.
+- Le journal du dépôt : lecture des fichiers, doublon, transcription de chaque fichier, vidéo prête, titre proposé par l'IA ; il reste consultable une fois l'analyse finie.
 
 Les vérifications portent sur le sens (un mot de la famille de « pardon », une référence qui couvre Matthieu 18:21) plutôt que sur un texte exact : elles restent valables avec les vrais services.
 
@@ -49,6 +51,7 @@ Par défaut, deux services sont remplacés (`fakes.py`) :
 
 - **Whisper** : la transcription simulée reconnaît un fichier du scénario à son empreinte et rend ce qui y est « entendu », avec les instants de chaque phrase.
 - **OpenRouter** : un faux serveur HTTP local reçoit les vraies requêtes du client et vérifie que Kodesh demande des fournisseurs sans conservation des données. Pour les métadonnées des deux dépôts du scénario, il rejoue la réponse qu'un bon modèle donnerait (`scenario.AI_ANSWERS`) ; le reste, Shorts compris, est écrit par l'OpenRouter simulé de l'application (`ai/simulation.py`).
+- **Transcription rapide** : le faux serveur découpe d'avance les fichiers du scénario exactement comme Kodesh (mêmes pauses, même encodage, donc mêmes octets). Il reconnaît ainsi chaque morceau reçu à son empreinte et rend les phrases du scénario qui y tombent. Avec `KODESH_E2E_OPENROUTER=1`, c'est le vrai OpenRouter qui transcrit (modèle `OPENROUTER_TRANSCRIPTION_MODEL`).
 
 Pour les vrais services, les mêmes vérifications s'appliquent :
 

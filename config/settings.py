@@ -176,6 +176,11 @@ OPENROUTER_TIMEOUT_SECONDS = float(env("OPENROUTER_TIMEOUT_SECONDS", "180"))
 OPENROUTER_SIMULATION = env_bool("OPENROUTER_SIMULATION", False)
 if OPENROUTER_SIMULATION and not OPENROUTER_DEFAULT_MODEL:
     OPENROUTER_DEFAULT_MODEL = "simulation/redacteur"
+# Transcription rapide par OpenRouter, au choix de l'équipe à chaque dépôt : l'audio est
+# découpé aux silences en morceaux de 30 s au plus, transcrits en parallèle.
+OPENROUTER_TRANSCRIPTION_MODEL = env("OPENROUTER_TRANSCRIPTION_MODEL", "openai/whisper-large-v3")
+OPENROUTER_TRANSCRIPTION_CONCURRENCY = int(env("OPENROUTER_TRANSCRIPTION_CONCURRENCY", "6"))
+OPENROUTER_TRANSCRIPTION_CHUNK_SECONDS = float(env("OPENROUTER_TRANSCRIPTION_CHUNK_SECONDS", "30"))
 # Au-delà, la transcription envoyée à l'IA est tronquée (≈ 3 h de parole).
 AI_MAX_TRANSCRIPT_CHARS = int(env("AI_MAX_TRANSCRIPT_CHARS", "200000"))
 # Après la transcription d'un dépôt, l'IA propose d'elle-même thème, titre et description

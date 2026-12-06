@@ -7,16 +7,40 @@
   <span class="muted">Modèle : {{ batch.template }} · déposé par {{ batch.created_by.get_full_name|default:batch.created_by.username }}</span>
 </div>
 
+{% partialdef journal %}
+<ol class="journal" aria-live="polite">
+  {% for entry in log %}
+  <li class="journal-{{ entry.level }}{% if entry.progress is not None and entry.progress < 1 %} journal-running{% endif %}">
+    <time datetime="{{ entry.updated_at|date:'c' }}">{{ entry.updated_at|date:"H:i:s" }}</time>
+    <span class="journal-message">{{ entry.message }}{% if entry.progress is not None and entry.progress < 1 %}<span class="mini-progress"><span style="width: {{ entry.progress|percent }}%"></span></span>{% endif %}</span>
+  </li>
+  {% empty %}
+  <li class="journal-info"><time></time><span class="journal-message">En attente du serveur…</span></li>
+  {% endfor %}
+</ol>
+{% endpartialdef %}
+
 {% partialdef status inline %}
 <div id="batch-live"
-  {% if batch.status == "uploaded" or batch.status == "analyzing" or batch.status == "transcribing" %}hx-get="{% url 'productions:batch_detail' batch.pk %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if working %}hx-get="{% url 'productions:batch_detail' batch.pk %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+{% if working %}
+<section id="batch-status" class="card waiting">
+  <div class="waiting-head">
+    <span class="spinner" aria-hidden="true"></span>
+    <div>
+      <h2>{% if batch.status == "transcribing" %}Kodesh écoute vos fichiers{% elif batch.status == "analyzed" %}L'IA rédige les informations YouTube{% else %}Kodesh lit vos fichiers{% endif %}</h2>
+      <p class="small muted">{{ current_step|default:"Préparation…" }}</p>
+    </div>
+    <span class="badge badge-{{ batch.status }}">{{ batch.get_status_display }}</span>
+  </div>
+  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress|percent }}"><span style="width: {{ progress|percent }}%"></span></div>
+  <p class="small muted">{{ progress|percent }} % · commencé il y a {{ elapsed }} · transcription {{ batch.engine_phrase }}. Cette page se met à jour toute seule ; vous pouvez la fermer et revenir plus tard.</p>
+  {% partial journal %}
+</section>
+{% else %}
 <section id="batch-status" class="card">
   <h2>Analyse <span class="badge badge-{{ batch.status }}">{{ batch.get_status_display }}</span></h2>
-  {% if batch.status == "uploaded" or batch.status == "analyzing" %}
-    <p class="muted">Lecture des fichiers en cours… cette page se met à jour toute seule.</p>
-  {% elif batch.status == "transcribing" %}
-    <p class="muted">Transcription des fichiers et recherche du thème… cette page se met à jour toute seule.</p>
-  {% elif batch.status == "error" %}
+  {% if batch.status == "error" %}
     <pre class="error">{{ batch.error_message }}</pre>
   {% else %}
     <ul class="list">
@@ -27,7 +51,14 @@
       {% endfor %}
     </ul>
   {% endif %}
+  {% if log %}
+  <details{% if batch.status == "error" %} open{% endif %}>
+    <summary class="small">Journal de l'analyse ({{ log|length }} ligne{{ log|length|pluralize }})</summary>
+    {% partial journal %}
+  </details>
+  {% endif %}
 </section>
+{% endif %}
 
 <section class="card">
   <h2>Fichiers déposés <span class="count">{{ sources|length }}</span></h2>
@@ -48,11 +79,12 @@
     </header>
     {% if source.duplicate_of %}
       <p class="small muted">Même contenu que « {{ source.duplicate_of }} » : pas transcrit une seconde fois.</p>
-    {% elif source.transcription_error %}
+    {% elif source.transcription_error and not source.transcribed_at %}
       <p class="small error">Transcription impossible : {{ source.transcription_error|truncatechars:240 }}</p>
     {% elif not source.transcribed_at %}
       <p class="small muted">{% if batch.status == "transcribing" %}Transcription en cours…{% else %}Pas encore transcrit.{% endif %}</p>
     {% else %}
+      {% if source.transcription_error %}<p class="flag small">Transcription incomplète : {{ source.transcription_error|truncatechars:240 }}</p>{% endif %}
       {% if source.theme_hints.ecarte %}<p class="flag small">{{ source.theme_hints.ecarte }}</p>{% endif %}
       {% if source.theme_hints.hors_sujet %}<p class="flag small">{{ source.theme_hints.hors_sujet }}</p>{% endif %}
       {% with hints=source.hints share=source.speech_share %}
@@ -60,7 +92,7 @@
         {% if hints.announced_theme %}<dt>Thème annoncé</dt><dd>« {{ hints.announced_theme }} »</dd>{% endif %}
         {% if hints.references %}<dt>Références</dt><dd>{{ hints.reference_list|join:", " }}</dd>{% endif %}
         <dt>Mots-clés</dt><dd>{{ hints.keywords|join:", "|default:"—" }}</dd>
-        <dt>Parole</dt><dd>{{ hints.word_count }} mot{{ hints.word_count|pluralize }}{% if share is not None %} · {{ share|percent }} % du fichier{% if share < 0.5 %} : surtout de la musique ou du silence{% endif %}{% endif %}</dd>
+        <dt>Parole</dt><dd>{{ hints.word_count }} mot{{ hints.word_count|pluralize }}{% if share is not None %} · {% if batch.transcription_engine == "openrouter" %}environ {% endif %}{{ share|percent }} % du fichier{% if share < 0.5 %} : surtout de la musique ou du silence{% endif %}{% endif %}</dd>
       </dl>
       {% endwith %}
       {% if source.transcript %}<details><summary class="small">Transcription</summary><div class="transcript small">{{ source.transcript }}</div></details>{% endif %}
@@ -71,4 +103,18 @@
 </section>
 </div>
 {% endpartialdef %}
+<script>
+  // Le journal défile tout seul vers la dernière ligne, sauf si on est remonté le lire.
+  (function () {
+    var follow = true;
+    function journal() { return document.querySelector("#batch-status .journal"); }
+    function toBottom() { var j = journal(); if (j && follow) j.scrollTop = j.scrollHeight; }
+    document.addEventListener("htmx:beforeSwap", function () {
+      var j = journal();
+      follow = !j || j.scrollHeight - j.scrollTop - j.clientHeight < 40;
+    });
+    document.addEventListener("htmx:afterSettle", toBottom);
+    document.addEventListener("DOMContentLoaded", toBottom);
+  })();
+</script>
 {% endblock %}

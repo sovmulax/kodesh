@@ -4,8 +4,11 @@ On transcrit chaque fichier déposé (pour en retrouver le thème), puis la pist
 maîtresse, en français, avec un horodatage au mot : il sert aux sous-titres des Shorts.
 
 Le moteur est choisi par le réglage TRANSCRIPTION_BACKEND (une fonction
-`chemin -> (texte, segments)`) : les tests de bout en bout en branchent un simulé.
+`chemin -> (texte, segments)`, qui peut accepter `on_progress`) : les tests de bout en
+bout en branchent un simulé. La transcription rapide par OpenRouter, au choix de
+l'équipe lors du dépôt, est dans `ai.remote_transcription`.
 """
+import inspect
 import re
 
 from django.conf import settings
@@ -32,9 +35,16 @@ def get_backend():
     return import_string(settings.TRANSCRIPTION_BACKEND)
 
 
-def transcribe_file(path):
-    """Transcrit avec le moteur configuré, puis retire les phrases fantômes."""
-    _text, segments = get_backend()(path)
+def transcribe_file(path, on_progress=None):
+    """Transcrit avec le moteur configuré, puis retire les phrases fantômes.
+
+    `on_progress(fraction)` reçoit l'avancement (0 à 1), si le moteur sait le donner.
+    """
+    backend = get_backend()
+    if on_progress is not None and "on_progress" in inspect.signature(backend).parameters:
+        _text, segments = backend(path, on_progress=on_progress)
+    else:
+        _text, segments = backend(path)
     segments = clean_segments(segments)
     return join_segments(segments), segments
 
@@ -67,13 +77,15 @@ def clean_segments(segments):
     return kept
 
 
-def transcribe(path):
+def transcribe(path, on_progress=None):
     """Moteur faster-whisper. Renvoie (texte complet, segments) ; chaque segment : start, end, text, words."""
-    segments_iter, _info = _get_model().transcribe(
+    segments_iter, info = _get_model().transcribe(
         str(path), language="fr", word_timestamps=True, vad_filter=True
     )
     segments = []
     for seg in segments_iter:
+        if on_progress and info.duration:
+            on_progress(min(1.0, seg.end / info.duration))
         segments.append(
             {
                 "start": round(seg.start, 2),

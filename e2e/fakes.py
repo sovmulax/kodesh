@@ -9,16 +9,23 @@
   des données), rejoue pour les métadonnées du scénario la réponse qu'un bon modèle
   donnerait, et laisse l'OpenRouter simulé de l'application (ai.simulation) répondre au
   reste, Shorts compris.
+- Transcription rapide (`/audio/transcriptions`) : Kodesh envoie des morceaux d'audio.
+  `learn_chunks` découpe d'avance les fichiers du scénario comme Kodesh le fera ; le faux
+  serveur reconnaît ainsi chaque morceau à son empreinte et rend les phrases du scénario
+  qui y tombent.
 
 Pour cliquer dans l'application sans clé, pas besoin de ce serveur : OPENROUTER_SIMULATION=1.
 """
+import hashlib
 import json
 import os
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ai import simulation
+from ai import remote_transcription, simulation
+from processing.probe import probe
 
 from . import scenario
 
@@ -65,11 +72,34 @@ def transcribe(path):
     return " ".join(s["text"] for s in segments), segments
 
 
+def chunk_texts(audio_dir, manifest):
+    """Empreinte de chaque morceau que Kodesh enverra -> phrases du scénario qui y tombent.
+
+    Les fichiers sont découpés exactement comme le fera Kodesh (même durée, mêmes
+    réglages, encodage déterministe) : les morceaux ont donc les mêmes octets.
+    """
+    from .audio import sha256_of
+
+    texts = {}
+    for path in sorted(Path(audio_dir).iterdir()):
+        entry = manifest["files"].get(sha256_of(path)) if path.is_file() else None
+        if entry is None:
+            continue
+        with tempfile.TemporaryDirectory(prefix="kodesh-e2e-morceaux-") as folder:
+            for chunk in remote_transcription.prepare_chunks(path, probe(path).duration_seconds, folder):
+                heard = [seg["text"] for seg in entry["segments"]
+                         if chunk.start <= (seg["start"] + seg["end"]) / 2 < chunk.end]
+                texts[remote_transcription.chunk_fingerprint(chunk)] = " ".join(heard)
+    return texts
+
+
 class FakeOpenRouter:
-    """Faux OpenRouter : POST /api/v1/chat/completions, réponses rejouées depuis le scénario."""
+    """Faux OpenRouter : chat/completions et audio/transcriptions, réponses tirées du scénario."""
 
     def __init__(self, port=0):
         self.requests = []
+        self.heard = {}  # empreinte d'un morceau -> texte (voir learn_chunks)
+        self.unknown_chunks = 0
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -106,7 +136,17 @@ class FakeOpenRouter:
         self.requests.append({"path": path, "headers": dict(headers), "payload": payload})
         if (payload.get("provider") or {}).get("data_collection") != "deny":
             return 400, {"error": {"code": 400, "message": "Kodesh doit demander data_collection=deny"}}
-        return simulation.respond("POST", path, headers, body, write=self._scripted)
+        return simulation.respond("POST", path, headers, body, write=self._scripted, hear=self._hear)
+
+    def learn_chunks(self, audio_dir, manifest):
+        self.heard = chunk_texts(audio_dir, manifest)
+
+    def _hear(self, audio):
+        """Texte d'un morceau reconnu ; sinon None : la transcription simulée répond (et le test le voit)."""
+        text = self.heard.get(hashlib.sha256(audio).hexdigest())
+        if text is None:
+            self.unknown_chunks += 1
+        return text
 
     @staticmethod
     def _scripted(payload):

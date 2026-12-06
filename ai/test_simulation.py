@@ -1,6 +1,10 @@
 """OpenRouter simulé : forme des réponses, erreurs, rédaction tirée de la transcription."""
+import base64
 import json
+import shutil
+import subprocess
 from decimal import Decimal
+from unittest import skipUnless
 
 from django.test import SimpleTestCase, TestCase, override_settings
 
@@ -156,6 +160,67 @@ class WriterTests(SimpleTestCase):
             self.assertLess(extrait["fin"], 15.4 * 6, "les annonces ne sont pas proposées")
         ordered = sorted((e["debut"], e["fin"]) for e in extraits)
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(ordered, ordered[1:])))
+
+
+def mp3(seconds):
+    """Un passage d'audio en MP3 (une note), tel que Kodesh l'envoie à transcrire."""
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=300:duration={seconds}",
+         "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k", "-f", "mp3", "-"],
+        capture_output=True, check=True,
+    ).stdout
+
+
+def hear_request(audio, *, model="openai/whisper-large-v3", audio_format="mp3", hear=None, headers=None):
+    data = {
+        "model": model,
+        "input_audio": {"data": base64.b64encode(audio).decode(), "format": audio_format},
+        "language": "fr",
+        "provider": {"data_collection": "deny"},
+    }
+    headers = {"Authorization": "Bearer simulation"} if headers is None else headers
+    return simulation.respond("POST", "/api/v1/audio/transcriptions", headers, json.dumps(data).encode(), hear=hear)
+
+
+@skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg et ffprobe sont nécessaires.")
+class TranscriptionSimulationTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.audio = mp3(4)
+
+    def test_placeholder_says_nobody_listened(self):
+        status, body = hear_request(self.audio)
+        self.assertEqual(status, 200)
+        self.assertRegex(body["text"], r"^Transcription simulée d'un passage de 4,\d secondes")
+        self.assertEqual(body["model"], "simulation/openai/whisper-large-v3")
+        self.assertEqual(body["usage"]["seconds"], 4)
+        self.assertGreater(body["usage"]["cost"], 0)
+
+    def test_hear_supplies_the_text(self):
+        heard = []
+        status, body = hear_request(self.audio, hear=lambda audio: heard.append(audio) or "Bonjour à tous.")
+        self.assertEqual((status, body["text"]), (200, "Bonjour à tous."))
+        self.assertEqual(heard, [self.audio])
+
+    def test_errors(self):
+        self.assertEqual(hear_request(self.audio, headers={})[0], 401)
+        self.assertEqual(hear_request(self.audio, model="")[0], 400)
+        self.assertEqual(hear_request(self.audio, audio_format="opus")[0], 400)
+        self.assertEqual(hear_request(b"")[0], 400)
+        status, body = hear_request(self.audio, model="simulation/erreur-503")
+        self.assertEqual((status, body["error"]["code"]), (503, 503))
+
+    @override_settings(OPENROUTER_SIMULATION=True, OPENROUTER_API_KEY="")
+    def test_through_the_client(self):
+        with get_client() as client:
+            result = client.transcribe_audio(model="simulation/whisper", audio=self.audio, audio_format="mp3")
+            self.assertEqual(result.model, "simulation/whisper")
+            self.assertEqual(result.seconds, 4.0)
+            self.assertIsInstance(result.cost, Decimal)
+            with self.assertRaises(OpenRouterError) as caught:
+                client.transcribe_audio(model="simulation/erreur-429", audio=self.audio, audio_format="mp3")
+            self.assertTrue(caught.exception.retryable)
 
 
 @override_settings(OPENROUTER_SIMULATION=True, OPENROUTER_API_KEY="", OPENROUTER_DEFAULT_MODEL="simulation/redacteur")

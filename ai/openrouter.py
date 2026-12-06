@@ -1,11 +1,16 @@
-"""Client minimal pour l'API Chat Completions d'OpenRouter (compatible OpenAI).
+"""Client minimal pour OpenRouter : Chat Completions (compatible OpenAI) et transcription.
 
-Seul du texte est envoyé (jamais l'audio). Chaque requête demande :
+Rédaction (`chat_json`) : seul du texte est envoyé. Chaque requête demande :
 - une réponse JSON conforme à un schéma (`response_format`) ;
 - des fournisseurs qui ne conservent pas les données (`provider.data_collection = deny`)
   et qui gèrent les réponses structurées (`provider.require_parameters`) ;
 - des modèles de secours éventuels (`models`), essayés si le premier échoue.
+
+Transcription (`transcribe_audio`, API /audio/transcriptions) : un morceau d'audio
+encodé en base64, transcrit en texte brut, sans horodatage. Elle n'a lieu que si
+l'équipe l'a choisie au dépôt ; les fournisseurs ne doivent pas conserver l'audio.
 """
+import base64
 import json
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -16,7 +21,14 @@ from django.core.exceptions import ImproperlyConfigured
 
 
 class OpenRouterError(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status  # code HTTP, None si OpenRouter n'a pas répondu
+
+    @property
+    def retryable(self):
+        """Vaut-il la peine de réessayer ? (réseau, délai, trop de requêtes, panne du fournisseur)"""
+        return self.status is None or self.status in (408, 429) or self.status >= 500
 
 
 @dataclass(frozen=True)
@@ -25,6 +37,16 @@ class ChatResult:
     model: str
     prompt_tokens: int
     completion_tokens: int
+    cost: Decimal | None
+
+
+@dataclass(frozen=True)
+class TranscriptionResult:
+    text: str
+    model: str
+    seconds: float  # durée facturée, pour les fournisseurs payés à la seconde
+    input_tokens: int  # pour les fournisseurs payés au token
+    output_tokens: int
     cost: Decimal | None
 
 
@@ -70,15 +92,8 @@ class OpenRouterClient:
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
 
-        try:
-            response = self._http.post("/chat/completions", json=payload)
-        except httpx.HTTPError as exc:
-            raise OpenRouterError(f"OpenRouter injoignable : {exc}") from exc
-
-        body = _json_or_none(response)
-        if response.status_code >= 400 or (body and body.get("error")):
-            raise OpenRouterError(_error_message(response, body))
-        if not body or not body.get("choices"):
+        body = self._post("/chat/completions", payload)
+        if not body.get("choices"):
             raise OpenRouterError("Réponse vide d'OpenRouter.")
 
         content = body["choices"][0].get("message", {}).get("content") or ""
@@ -90,6 +105,43 @@ class OpenRouterClient:
             completion_tokens=int(usage.get("completion_tokens") or 0),
             cost=_to_decimal(usage.get("cost")),
         )
+
+    def transcribe_audio(self, *, model, audio, audio_format, language="fr", temperature=None):
+        """Transcrit un morceau d'audio (octets) ; texte brut, sans horodatage."""
+        if not model:
+            raise ImproperlyConfigured("Aucun modèle de transcription choisi (OPENROUTER_TRANSCRIPTION_MODEL).")
+        payload = {
+            "model": model,
+            "input_audio": {"data": base64.b64encode(audio).decode("ascii"), "format": audio_format},
+            "language": language,
+            "provider": {"data_collection": "deny"},
+        }
+        if temperature is not None:
+            payload["temperature"] = temperature
+        body = self._post("/audio/transcriptions", payload)
+        if not isinstance(body.get("text"), str):
+            raise OpenRouterError("Réponse de transcription sans texte.")
+        usage = body.get("usage") or {}
+        return TranscriptionResult(
+            text=body["text"].strip(),
+            model=body.get("model") or model,
+            seconds=float(usage.get("seconds") or 0),
+            input_tokens=int(usage.get("input_tokens") or 0),
+            output_tokens=int(usage.get("output_tokens") or 0),
+            cost=_to_decimal(usage.get("cost")),
+        )
+
+    def _post(self, path, payload):
+        try:
+            response = self._http.post(path, json=payload)
+        except httpx.HTTPError as exc:
+            raise OpenRouterError(f"OpenRouter injoignable : {exc}") from exc
+        body = _json_or_none(response)
+        if response.status_code >= 400 or (body and body.get("error")):
+            raise OpenRouterError(_error_message(response, body), status=response.status_code)
+        if not isinstance(body, dict):
+            raise OpenRouterError("Réponse vide d'OpenRouter.", status=response.status_code)
+        return body
 
 
 def get_client(**overrides):
