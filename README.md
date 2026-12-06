@@ -53,6 +53,12 @@ python -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
+Pour transcrire les enregistrements en local (faster-whisper, dépendance lourde), installez plutôt les dépendances du worker, qui incluent celles de base :
+
+```bash
+.venv/bin/pip install -r requirements-worker.txt
+```
+
 ```bash
 export DJANGO_DEBUG=1 CELERY_TASK_ALWAYS_EAGER=1
 ```
