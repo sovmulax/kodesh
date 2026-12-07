@@ -4,6 +4,47 @@ register = template.Library()
 
 
 @register.filter
+def octets(value):
+    """Taille d'un fichier : 4,6 Ko, 1,2 Go…"""
+    from productions.storage import human_size
+
+    return human_size(value)
+
+
+@register.filter
+def dollars(value):
+    """Coût en crédits OpenRouter (dollars) : 1,02 $ ; sous un centime, 0,0034 $."""
+    try:
+        amount = float(value or 0)
+    except (TypeError, ValueError):
+        return "—"
+    if amount == 0:
+        return "0 $"
+    text = f"{amount:.2f}" if abs(amount) >= 0.01 else f"{amount:.4f}"
+    return text.replace(".", ",") + " $"
+
+
+@register.filter
+def nombre(value):
+    """1234567 → « 1 234 567 » (espace fine insécable entre les milliers)."""
+    try:
+        return f"{int(round(float(value or 0))):,}".replace(",", "\u202f")
+    except (TypeError, ValueError):
+        return "—"
+
+
+@register.filter
+def heures(seconds):
+    """Durée en heures et minutes : 40877 → « 11 h 21 min » ; 300 → « 5 min »."""
+    try:
+        minutes = int(round(float(seconds or 0) / 60))
+    except (TypeError, ValueError):
+        return "—"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} h {minutes:02d} min" if hours else f"{minutes} min"
+
+
+@register.filter
 def duration(seconds):
     """1234.5 → « 20:34 » ; 7384 → « 2:03:04 »."""
     if seconds in (None, ""):
@@ -43,3 +84,22 @@ def asset(path):
 
             url += f"?v={int(os.path.getmtime(found))}"
     return url
+
+
+# Couleurs principales proposées (bouton « Couleur principale » de la barre latérale).
+# La première est celle d'origine ; on peut aussi en choisir une autre au sélecteur.
+PRIMARY_COLORS = [
+    ("#ff9a00", "Orange (d'origine)"),
+    ("#2680eb", "Bleu"),
+    ("#12a5b5", "Turquoise"),
+    ("#2d9d78", "Vert"),
+    ("#f2c00f", "Jaune"),
+    ("#e34850", "Rouge"),
+    ("#e34e9b", "Rose"),
+    ("#9256d9", "Violet"),
+]
+
+
+@register.simple_tag
+def primary_colors():
+    return PRIMARY_COLORS

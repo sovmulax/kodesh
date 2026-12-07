@@ -414,6 +414,7 @@ class VideoEvent(models.Model):
         ORDERED = "ordered", "Ordre des fichiers"
         MASTER_BUILT = "master_built", "Piste maîtresse construite"
         MASTER_FAILED = "master_failed", "Échec de la piste maîtresse"
+        FILES_FREED = "files_freed", "Fichiers supprimés du serveur"
 
     class Task(models.TextChoices):
         """Tâche automatique concernée, pour pouvoir relancer celles qui ont échoué."""
@@ -435,3 +436,30 @@ class VideoEvent(models.Model):
         verbose_name = "événement"
         verbose_name_plural = "historique"
         ordering = ["-created_at", "-pk"]
+
+
+class StorageCleanup(models.Model):
+    """Une libération d'espace disque : quels fichiers, combien, par qui (voir productions.storage)."""
+
+    class Kind(models.TextChoices):
+        WORKING = "working", "Fichiers de travail des vidéos publiées"
+        OLD_RENDERS = "old_renders", "Vidéos rendues anciennes"
+        ORPHANS = "orphans", "Fichiers orphelins et temporaires"
+        VIDEO = "video", "Fichiers d'une vidéo"
+
+    kind = models.CharField("nettoyage", max_length=16, choices=Kind.choices)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="par", null=True, blank=True,
+                             on_delete=models.SET_NULL, related_name="+")
+    files = models.PositiveIntegerField("fichiers supprimés", default=0)
+    bytes = models.BigIntegerField("octets libérés", default=0)
+    detail = models.CharField("détail", max_length=255, blank=True)
+    created_at = models.DateTimeField("le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "libération d'espace"
+        verbose_name_plural = "libérations d'espace"
+        ordering = ["-created_at", "-pk"]
+        permissions = [("manage_storage", "Peut voir l'espace disque et supprimer des fichiers du serveur")]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} ({self.created_at:%d/%m/%Y})"

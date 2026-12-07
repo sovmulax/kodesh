@@ -19,11 +19,11 @@ OUTPUT_DIR = Path(settings.BASE_DIR) / "static" / "admin" / "img"
 
 # Couleur d'origine → nom d'une couleur de tokens.css (sans « --k- ») ou valeur directe.
 ICON_COLORS = {
-    # Liens d'action : la couleur des liens ; suppression : rouge.
-    "icon-addlink.svg": {"#5fa225": "accent"},
-    "icon-changelink.svg": {"#b48c08": "accent"},
-    "icon-viewlink.svg": {"#2b70bf": "accent"},
-    "icon-hidelink.svg": {"#2b70bf": "accent"},
+    # Liens d'action : orange lisible sur les deux thèmes (--k-icon-accent) ; suppression : rouge.
+    "icon-addlink.svg": {"#5fa225": "icon-accent"},
+    "icon-changelink.svg": {"#b48c08": "icon-accent"},
+    "icon-viewlink.svg": {"#2b70bf": "icon-accent"},
+    "icon-hidelink.svg": {"#2b70bf": "icon-accent"},
     "icon-deletelink.svg": {"#dd4646": "danger"},
     "inline-delete.svg": {"#999999": "muted"},
     # États et messages
@@ -31,14 +31,14 @@ ICON_COLORS = {
     "icon-no.svg": {"#c63d3d": "danger"},
     "icon-unknown.svg": {"#666666": "muted"},
     "icon-alert.svg": {"#b78b02": "warn"},
-    "icon-info.svg": {"#3f8cc1": "accent"},
+    "icon-info.svg": {"#3f8cc1": "icon-accent"},
     "icon-debug.svg": {"#808080": "muted"},
     # Outils (planches à deux états : normal, puis survol)
     "search.svg": {"#555555": "muted"},
-    "icon-calendar.svg": {"#447e9b": "accent", "#003366": "accent-dark"},
-    "icon-clock.svg": {"#447e9b": "accent", "#003366": "accent-dark"},
-    "selector-icons.svg": {"#666666": "muted", "#447e9b": "accent"},
-    "sorting-icons.svg": {"#999999": "muted", "#447e9b": "accent"},
+    "icon-calendar.svg": {"#447e9b": "icon-accent", "#003366": "icon-accent"},
+    "icon-clock.svg": {"#447e9b": "icon-accent", "#003366": "icon-accent"},
+    "selector-icons.svg": {"#666666": "muted", "#447e9b": "icon-accent"},
+    "sorting-icons.svg": {"#999999": "muted", "#447e9b": "icon-accent"},
     # Flèches du calendrier : posées sur l'en-tête bleu du calendrier.
     "calendar-icons.svg": {"#000000": "#ffffff", "#333333": "#ffffff"},
 }
@@ -59,8 +59,10 @@ class IconThemeError(Exception):
 
 
 def palette(tokens_file=TOKENS_FILE):
+    """Couleurs de tokens.css ; pour une couleur à deux thèmes, light-dark(clair, sombre), la claire."""
     text = tokens_file.read_text(encoding="utf-8")
-    return {name: value.lower() for name, value in re.findall(r"--k-([a-z-]+):\s*(#[0-9a-fA-F]{3,6})\s*;", text)}
+    pattern = r"--k-([a-z-]+):\s*(?:light-dark\(\s*)?(#[0-9a-fA-F]{3,6})\b"
+    return {name: value.lower() for name, value in re.findall(pattern, text)}
 
 
 def build_icons(source_dir=DJANGO_ICONS_DIR, tokens_file=TOKENS_FILE):

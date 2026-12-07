@@ -74,7 +74,7 @@ def filmstrip_of(source):
 @shared_task
 def make_filmstrip(source_id):
     source = SourceFile.objects.filter(pk=source_id, has_video=True).first()
-    if source and source.duration_seconds:
+    if source and source.file and source.duration_seconds:
         filmstrip_of(source)
 
 

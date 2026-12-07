@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import views, views_stats, views_storage
 
 app_name = "productions"
 
@@ -23,4 +23,6 @@ urlpatterns = [
     path("shorts/<int:pk>/etat/", views.short_state, name="short_state"),
     path("shorts/<int:pk>/rendu/", views.short_render, name="short_render"),
     path("videos/<int:pk>/shorts/rendu/", views.shorts_render_all, name="shorts_render_all"),
+    path("espace-disque/", views_storage.storage_overview, name="storage"),
+    path("statistiques/", views_stats.statistics, name="statistics"),
 ]

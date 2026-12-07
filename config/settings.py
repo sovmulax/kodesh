@@ -173,6 +173,8 @@ OPENROUTER_TIMEOUT_SECONDS = env.float("OPENROUTER_TIMEOUT_SECONDS", default=180
 # IA simulée (ai/simulation.py) : réponses tirées de la transcription, sans clé, sans réseau
 # et sans frais. Pour le développement et les démonstrations, jamais pour publier.
 OPENROUTER_SIMULATION = env.bool("OPENROUTER_SIMULATION", default=False)
+# Budget mensuel de l'IA en crédits OpenRouter (dollars), suivi sur la page Statistiques ; 0 : aucun.
+AI_MONTHLY_BUDGET = env.float("AI_MONTHLY_BUDGET", default=0)
 if OPENROUTER_SIMULATION and not OPENROUTER_DEFAULT_MODEL:
     OPENROUTER_DEFAULT_MODEL = "simulation/redacteur"
 # Transcription rapide par OpenRouter, au choix de l'équipe à chaque dépôt : l'audio est

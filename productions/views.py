@@ -25,7 +25,7 @@ from library.preview import media_type, preview_context
 from processing import render as rendering
 from processing.tasks import analyze_batch, build_master_audio, make_filmstrip, render_short, render_video
 
-from . import editing, journal, steps, workflow
+from . import editing, journal, steps, storage, workflow
 from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm, VideoTrimForm
 from .models import Batch, Gap, Short, SourceFile, Video, VideoEvent
 
@@ -71,6 +71,7 @@ def dashboard(request):
         "tiles": tiles,
         "batches": batches,
         "published": Video.objects.filter(status=Video.Status.PUBLISHED).order_by("-updated_at")[:10],
+        "disk": storage.disk() if request.user.has_perm("productions.manage_storage") else None,
     }
     return render(request, "productions/dashboard.html", context)
 
@@ -220,6 +221,7 @@ def _video_context(request, video, **extra):
         send_back_comment=_send_back_comment(video),
         thumb_image=video.template.background.file.url if media_type(video.template.background) == "image" else "",
         montage=_montage_summary(video, kept),
+        files_freed=storage.working_files_freed(video),
     )
     context.update(extra)
     return context
@@ -625,14 +627,17 @@ def video_montage(request, pk):
     kept = listening.kept_sources(video)
     if request.method == "POST":
         return _save_montage(request, video, kept, can_edit)
-    missing = [s.pk for s in kept if s.has_video and not s.filmstrip]
+    # Fichiers supprimés pour libérer de la place (vidéo publiée) : plus rien à montrer.
+    files_freed = storage.working_files_freed(video) or any(not s.file for s in kept)
+    missing = [] if files_freed else [s.pk for s in kept if s.has_video and not s.filmstrip]
     for source_pk in missing:
         transaction.on_commit(lambda source_pk=source_pk: make_filmstrip.delay(source_pk))
     context = {
         "video": video,
         "can_edit": can_edit,
         "kind": rendering.kind_of(kept),
-        "editor": _montage_data(video, kept, can_edit),
+        "editor": None if files_freed else _montage_data(video, kept, can_edit),
+        "files_freed": files_freed,
         "preparing_filmstrips": bool(missing),
     }
     return render(request, "productions/video_montage.html", context)
