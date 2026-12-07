@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load kodesh %}
+{% load kodesh static %}
 {% block title %}{{ video }}{% endblock %}
 
 {% partialdef gap %}
@@ -91,13 +91,60 @@
     </section>
 
     <section class="card">
-      <h2>1. Ordre et trous</h2>
+      <h2>1. Ordre des audios</h2>
+      {% if order %}
+      <p class="small muted">Les fichiers sont mis bout à bout dans cet ordre.{% if can_edit %} Glissez-les pour changer l'ordre (ou utilisez les flèches), décochez ceux à laisser hors de la vidéo, puis enregistrez.{% endif %} Cliquez sur une forme d'onde pour écouter à cet endroit.</p>
+      <form method="post" action="{% url 'productions:video_order' video.pk %}" id="order-form">
+        {% csrf_token %}
+        <ol class="order-list" id="order-list">
+          {% for row in order %}{% with source=row.source %}
+          <li class="order-item{% if not row.kept %} order-out{% endif %}"{% if can_edit %} draggable="true"{% endif %} data-id="{{ source.pk }}">
+            <input type="hidden" name="order" value="{{ source.pk }}">
+            <div class="order-head">
+              {% if can_edit %}<span class="order-handle" aria-hidden="true" title="Glisser pour déplacer">⋮⋮</span>{% endif %}
+              <span class="order-rank">{{ forloop.counter }}</span>
+              <strong class="order-name">{{ source.original_name }}</strong>
+              <span class="small muted">{{ source.duration_seconds|duration }}{% if source.name_recorded_at %} · {{ source.name_recorded_at|date:"j/m/Y H:i" }}{% elif source.tag_creation_time %} · {{ source.tag_creation_time|date:"j/m/Y H:i" }}{% elif source.name_received_on %} · reçu le {{ source.name_received_on|date:"j/m/Y" }}{% endif %}</span>
+              <label class="check small order-keep"><input type="checkbox" name="included" value="{{ source.pk }}"{% if row.kept %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> dans la vidéo</label>
+              {% if can_edit %}
+              <span class="order-move">
+                <button type="button" class="secondary small" data-move="-1" aria-label="Monter {{ source.original_name }}">↑</button>
+                <button type="button" class="secondary small" data-move="1" aria-label="Descendre {{ source.original_name }}">↓</button>
+              </span>
+              {% endif %}
+            </div>
+            {% if source.theme_hints.ecarte %}<p class="flag small">{{ source.theme_hints.ecarte }}</p>{% endif %}
+            <div class="order-wave" style="width: {{ row.width }}%">
+              {% if source.waveform %}<canvas class="wave" data-peaks="{{ source.waveform|join:',' }}" aria-label="Forme d'onde de {{ source.original_name }}"></canvas>
+              {% else %}<span class="small muted">Forme d'onde pas encore calculée.</span>{% endif %}
+            </div>
+            <audio src="{{ source.file.url }}" controls preload="none"></audio>
+          </li>
+          {% endwith %}{% endfor %}
+        </ol>
+        {% if can_edit %}<button type="submit">Enregistrer l'ordre</button>{% endif %}
+      </form>
+      {% endif %}
+
+      <h3>Piste maîtresse</h3>
+      {% if video.master_audio %}
+      <p class="small">Les fichiers gardés, dans cet ordre, au volume du modèle ({{ video.template.target_lufs|floatformat:"-1" }} LUFS) : c'est le son de la vidéo.</p>
+      <audio src="{{ video.master_audio.url }}" controls preload="none" class="master-audio"></audio>
+      {% else %}
+      <p class="small muted">Pas encore construite. Elle assemble les fichiers gardés dans l'ordre ci-dessus et les ramène au volume du modèle ; écoutez ensuite le résultat ici.</p>
+      {% endif %}
+      {% if can_edit and order %}
+      <form method="post" action="{% url 'productions:video_ai' video.pk 'master' %}" class="inline">
+        {% csrf_token %}<button type="submit" class="secondary">{% if video.master_audio %}Reconstruire{% else %}Construire{% endif %} la piste maîtresse</button>
+      </form>
+      {% endif %}
+
+      <h3>Trous</h3>
       {% for gap in gaps %}
         {% partial gap %}
       {% empty %}
-        <p class="muted">Aucun trou détecté.</p>
+        <p class="muted small">Aucun trou détecté.</p>
       {% endfor %}
-      <p class="muted small">La frise de contrôle (ordre des fichiers, source retenue, passages parole et musique) arrivera avec l'alignement des deux téléphones (étape 0).</p>
     </section>
 
     <section class="card">
@@ -193,4 +240,5 @@
     </section>
   </aside>
 </div>
+<script src="{% static 'js/order.js' %}" defer></script>
 {% endblock %}

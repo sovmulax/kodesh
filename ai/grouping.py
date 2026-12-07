@@ -354,7 +354,7 @@ def move_source(source, target, *, user):
     if old == target:
         return old, target, False
 
-    SourceFile.objects.filter(pk=source.pk).update(video=target)
+    SourceFile.objects.filter(pk=source.pk).update(video=target, position=None, included=None)
     SourceFile.objects.filter(duplicate_of=source).update(video=target)
     name = source.original_name
     old_deleted = False
@@ -374,3 +374,56 @@ def move_source(source, target, *, user):
         workflow.log(target, VideoEvent.Action.EDITED, user=user, comment=f"Fichier « {name} » ajouté à la vidéo.")
         target.refresh_from_db()
     return old, target, old_deleted
+
+
+# --- Ordre des fichiers dans une vidéo ------------------------------------------------------------
+
+
+@transaction.atomic
+def set_order(video, ordered_pks, included_pks, *, user):
+    """Enregistre l'ordre choisi par l'équipe et les fichiers gardés dans la vidéo.
+
+    La vidéo est recomposée dans ce nouvel ordre. Les Shorts suivent leur fichier sur la frise ;
+    ceux d'un fichier retiré sont supprimés. Une piste maîtresse déjà construite ne correspond
+    plus : elle est retirée. Renvoie (Shorts déplacés, Shorts supprimés).
+    """
+    if not video.is_editable:
+        raise MoveError("Cette vidéo n'est plus modifiable.")
+    if journal.is_working(video.batch):
+        raise MoveError("Le dépôt est encore en cours d'analyse : attendez la fin avant de changer l'ordre.")
+    listening.ensure_timeline(video)
+    sources = {s.pk: s for s in listening.video_sources(video)}
+    ordered_pks = [int(pk) for pk in ordered_pks]
+    if sorted(ordered_pks) != sorted(sources):
+        raise MoveError("La liste des fichiers a changé entre-temps : rechargez la page.")
+    included_pks = {int(pk) for pk in included_pks}
+    if not included_pks:
+        raise MoveError("Gardez au moins un fichier dans la vidéo.")
+
+    before = {s.pk: (s.timeline_offset, s.duration_seconds or 0) for s in sources.values()}
+    for position, pk in enumerate(ordered_pks, 1):
+        SourceFile.objects.filter(pk=pk).update(position=position, included=pk in included_pks)
+    listening.assemble_video(video)
+    after = {s.pk: s.timeline_offset for s in SourceFile.objects.filter(pk__in=sources)}
+
+    moved = removed = 0
+    for short in video.shorts.all():
+        home = next((pk for pk, (offset, duration) in before.items()
+                     if offset is not None and offset <= short.start < offset + duration), None)
+        if home is None or after.get(home) is None:
+            short.delete()
+            removed += 1
+            continue
+        delta = after[home] - before[home][0]
+        if delta:
+            short.start += delta
+            short.end += delta
+            short.save(update_fields=["start", "end"])
+            moved += 1
+
+    if video.master_audio:
+        video.master_audio.delete(save=False)
+        Video.objects.filter(pk=video.pk).update(master_audio="")
+    names = [sources[pk].original_name + ("" if pk in included_pks else " (retiré)") for pk in ordered_pks]
+    workflow.log(video, VideoEvent.Action.ORDERED, user=user, comment=" → ".join(names))
+    return moved, removed

@@ -373,9 +373,9 @@ Organisation ─┬─ Utilisateur (rôle : administrateur ou membre)
 
 ### Étape 0 : preuve de concept sur de vrais fichiers (sans interface)
 Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Dès que les fichiers d'un ou deux vrais cultes sont disponibles (les deux téléphones), un script teste :
-- [ ] l'alignement des deux téléphones (le point le plus important) ;
+- [x] l'alignement des deux téléphones (le point le plus important) : fait **à la main**, voir la section 13 ;
 - [ ] la détection des trous et de leur couverture ;
-- [ ] la détection parole/musique et le choix de la meilleure source ;
+- ~~la détection parole/musique et le choix de la meilleure source~~ : abandonné ;
 - [ ] la chaîne audio complète, en écoutant le résultat avant/après ;
 - [ ] la vitesse de la transcription avec un modèle léger sur un CPU de VPS.
 
@@ -432,3 +432,7 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
 - **04/12/2026, session 5** : squelette du projet Django en place (voir le [README](README.md)) : rôles et approbation, bibliothèque et modèles dans l'admin, dépôt et lecture des indices, écran vidéo avec HTMX, client OpenRouter. L'alignement des téléphones et les rendus attendent de vrais enregistrements (étape 0).
 - **04/12/2026, session 6** : chaque fichier déposé est **transcrit**, puis Kodesh y cherche le thème annoncé, les références bibliques, les mots qui reviennent, l'orateur et la date du culte ; ces indices pré-remplissent la fiche et guident l'IA, qui propose le thème quand il n'est pas annoncé. Un **test de bout en bout** (`e2e/`) fait passer un culte et une étude biblique fabriqués (voix de synthèse, musique, formats des deux téléphones) du dépôt à la publication. Whisper et OpenRouter y sont encore simulés : à refaire avec les vrais services et de vrais enregistrements.
 - **04/12/2026, session 7** : ouverture d'un nouveau chantier, les **vidéos à thème en motion design** (citation avec la voix, verset, résumé du message, titre animé, annonces). Brainstorm à part : [BRAINSTORM-MOTION.md](BRAINSTORM-MOTION.md).
+- **06/12/2026, session 8** : début de l'étape 0.
+  - **Alignement à la main** : au moment de préparer la vidéo, l'équipe voit la liste des audios avec leur forme d'onde et les range par glisser-déposer ; elle décoche ceux à laisser de côté. Pas d'alignement automatique des deux téléphones.
+  - **Détection parole/musique abandonnée**, et avec elle le choix automatique de la meilleure source par passage : c'est l'équipe qui choisit les fichiers gardés.
+  - **Piste maîtresse** : les fichiers gardés, mis bout à bout dans l'ordre choisi, normalisés au volume cible du modèle.

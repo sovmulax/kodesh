@@ -12,6 +12,7 @@ from productions.models import Batch, Video
 
 from . import filename_hints
 from .probe import ProbeError, probe
+from .waveform import WaveformError, peaks
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +44,18 @@ def read_free_hints(source):
     source.tag_creation_time = info.creation_time
 
     source.sha256 = sha256_of(source.file)
+    source.waveform = waveform_of(source)
     source.analyzed_at = timezone.now()
     source.save()
+
+
+def waveform_of(source):
+    """Forme d'onde du fichier ; vide si ffmpeg n'y arrive pas (elle n'est qu'une aide visuelle)."""
+    try:
+        return peaks(source.file.path)
+    except WaveformError as exc:
+        logger.warning("Forme d'onde impossible pour %s : %s", source, exc)
+        return []
 
 
 def mark_duplicates(batch):
@@ -126,3 +137,44 @@ def _analyze(batch):
             Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ANALYZED)
             journal.note(batch, "Analyse terminée (transcription désactivée).", journal.Level.SUCCESS)
     logger.info("Dépôt %s analysé (%s fichiers).", batch.pk, batch.sources.count())
+
+
+@shared_task
+def build_master_audio(video_id, user_id=None):
+    """Assemble la piste maîtresse d'une vidéo (fichiers gardés, dans l'ordre choisi)."""
+    import tempfile
+    from pathlib import Path
+
+    from django.contrib.auth import get_user_model
+    from django.core.files import File
+
+    from ai import listening
+    from productions.models import VideoEvent
+
+    from . import master
+
+    video = Video.objects.select_related("template").get(pk=video_id)
+    user = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+    sources = listening.kept_sources(video)
+    template = video.template
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / f"piste-maitresse-{video.pk}.flac"
+        try:
+            result = master.build(sources, target, target_lufs=template.target_lufs,
+                                  true_peak_db=template.true_peak_db)
+        except master.MasterError as exc:
+            logger.warning("Piste maîtresse impossible pour la vidéo %s : %s", video.pk, exc)
+            workflow.log(video, VideoEvent.Action.MASTER_FAILED, user=user, comment=str(exc)[:500],
+                         task=VideoEvent.Task.MASTER)
+            return
+        if video.master_audio:
+            video.master_audio.delete(save=False)
+        with target.open("rb") as fh:
+            video.master_audio.save(target.name, File(fh), save=False)
+    Video.objects.filter(pk=video.pk).update(master_audio=video.master_audio.name)
+    measured = f", volume d'origine {result.measured_lufs:.1f} LUFS" if result.measured_lufs is not None else ""
+    workflow.log(
+        video, VideoEvent.Action.MASTER_BUILT, user=user, task=VideoEvent.Task.MASTER,
+        comment=f"{len(sources)} fichier(s), {journal.format_seconds(result.duration_seconds)}"
+                f"{measured}, ramené à {result.target_lufs:g} LUFS.",
+    )

@@ -14,12 +14,12 @@ from django.utils import timezone
 from django.utils._os import safe_join
 from django.views.decorators.http import require_POST
 
-from ai import grouping
+from ai import grouping, listening
 from ai import services as ai_services
 from ai import tasks as ai_tasks
 from ai.models import AITask
 from library.preview import preview_context
-from processing.tasks import analyze_batch
+from processing.tasks import analyze_batch, build_master_audio
 
 from . import journal, workflow
 from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm
@@ -167,6 +167,7 @@ def _video_context(request, video, **extra):
         "publish_form": PublishForm(),
         "ai_simulated": settings.OPENROUTER_SIMULATION,
         "retryable_events": _retryable_events(video),
+        "order": _order_rows(video),
     }
     context.update(extra)
     return context
@@ -260,6 +261,8 @@ def video_ai(request, pk, kind):
         raise PermissionDenied
     if kind == VideoEvent.Task.TRANSCRIPTION:
         return _retry_transcription(request, video)
+    if kind == VideoEvent.Task.MASTER:
+        return _build_master(request, video)
     task = {"metadata": ai_tasks.generate_metadata, "shorts": ai_tasks.propose_shorts}.get(kind)
     if task is None:
         raise Http404
@@ -287,6 +290,59 @@ def _retry_transcription(request, video):
         messages.info(request, "Transcription relancée pour les fichiers en échec. Suivez l'avancement dans le journal du dépôt.")
         return redirect("productions:batch_detail", pk=batch.pk)
     return redirect("productions:video_detail", pk=video.pk)
+
+
+def _build_master(request, video):
+    if not video.is_editable:
+        messages.error(request, "Cette vidéo n'est plus modifiable.")
+    elif journal.is_working(video.batch):
+        messages.error(request, "Le dépôt est encore en cours d'analyse : attendez la fin.")
+    elif not listening.kept_sources(video):
+        messages.error(request, "Aucun fichier n'est gardé dans la vidéo.")
+    else:
+        user_id = request.user.pk
+        transaction.on_commit(lambda: build_master_audio.delay(video.pk, user_id))
+        messages.info(request, "Construction de la piste maîtresse lancée. Rechargez la page dans quelques minutes : "
+                               "l'historique indiquera le résultat.")
+    return redirect("productions:video_detail", pk=video.pk)
+
+
+@login_required
+@require_POST
+def video_order(request, pk):
+    """L'équipe enregistre l'ordre des fichiers (glisser-déposer) et ceux gardés dans la vidéo."""
+    video = get_object_or_404(Video.objects.select_related("batch"), pk=pk)
+    if not request.user.has_perm(workflow.EDIT_PERMISSION):
+        raise PermissionDenied
+    try:
+        moved, removed = grouping.set_order(video, request.POST.getlist("order"), request.POST.getlist("included"),
+                                            user=request.user)
+    except (grouping.MoveError, ValueError) as exc:
+        messages.error(request, str(exc))
+    else:
+        notes = []
+        if moved:
+            notes.append(f"{moved} Short(s) déplacé(s) avec leur fichier")
+        if removed:
+            notes.append(f"{removed} Short(s) supprimé(s) avec leur fichier")
+        detail = f" ({', '.join(notes)})" if notes else ""
+        messages.success(request, f"Ordre enregistré{detail}. Construisez la piste maîtresse pour l'écouter.")
+    return redirect("productions:video_detail", pk=video.pk)
+
+
+def _order_rows(video):
+    """Les fichiers de la vidéo pour l'écran d'ordre, avec la largeur de leur forme d'onde."""
+    listening.ensure_timeline(video)
+    sources = listening.in_video_order(listening.video_sources(video))
+    longest = max((s.duration_seconds or 0 for s in sources), default=0) or 1
+    return [
+        {
+            "source": source,
+            "kept": source.timeline_offset is not None,
+            "width": max(8, round(100 * (source.duration_seconds or 0) / longest)),
+        }
+        for source in sources
+    ]
 
 
 def _retryable_events(video):

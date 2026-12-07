@@ -148,3 +148,70 @@ class AnalyzeBatchTests(TestCase):
         self.assertEqual(self.batch.status, Batch.Status.ERROR)
         self.assertIn("bad.m4a", self.batch.error_message)
         self.assertFalse(Video.objects.filter(batch=self.batch).exists())
+
+
+@skipUnless(HAS_FFMPEG, "ffmpeg n'est pas installé")
+class WaveformAndMasterTests(TestCase):
+    def setUp(self):
+        from productions.tests import factories
+
+        self.media = tempfile.TemporaryDirectory()
+        self.addCleanup(self.media.cleanup)
+        override = override_settings(MEDIA_ROOT=self.media.name)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.user = factories.member()
+        self.video = factories.video(user=self.user)
+
+    def add_source(self, name, seconds, frequency=440, **fields):
+        tmp = Path(self.media.name) / f"tmp-{name}"
+        make_wav(tmp, seconds=seconds, frequency=frequency)
+        with tmp.open("rb") as fh:
+            return SourceFile.objects.create(batch=self.video.batch, video=self.video, file=File(fh, name=name),
+                                             original_name=name, duration_seconds=seconds, **fields)
+
+    def test_waveform_peaks(self):
+        from .waveform import peaks
+
+        source = self.add_source("a.wav", 2)
+        values = peaks(source.file.path, points=50)
+        self.assertEqual(len(values), 50)
+        self.assertEqual(max(values), 1.0)
+        self.assertTrue(all(0 <= v <= 1 for v in values))
+
+    def test_master_track_follows_the_chosen_order_at_the_target_volume(self):
+        from ai import listening
+
+        from .tasks import build_master_audio
+
+        long_one = self.add_source("long.wav", 3, frequency=300)
+        short_one = self.add_source("court.wav", 1, frequency=900, position=1)
+        SourceFile.objects.filter(pk=long_one.pk).update(position=2)
+        out = self.add_source("autre.wav", 1, included=False)
+        listening.assemble_video(self.video)
+        self.assertEqual([s.original_name for s in listening.kept_sources(self.video)], ["court.wav", "long.wav"])
+        self.assertNotIn(out, listening.kept_sources(self.video))
+
+        build_master_audio(self.video.pk, self.user.pk)
+        self.video.refresh_from_db()
+        self.assertTrue(self.video.master_audio.name.endswith(".flac"))
+        info = probe(self.video.master_audio.path)
+        self.assertAlmostEqual(info.duration_seconds, 4.0, places=1, msg="1 s + 3 s, le fichier retiré n'y est pas")
+        self.assertEqual((info.codec, info.sample_rate), ("flac", 48000))
+        event = self.video.events.get(action="master_built")
+        self.assertEqual(event.task, "master")
+        self.assertIn("2 fichier(s)", event.comment)
+        self.assertIn("ramené à -14 LUFS", event.comment)
+
+    def test_a_failed_master_can_be_retried(self):
+        from .tasks import build_master_audio
+
+        source = self.add_source("a.wav", 1)
+        Path(source.file.path).write_bytes(b"pas de l'audio")
+        from ai import listening
+
+        listening.assemble_video(self.video)
+        with self.assertLogs("processing.tasks", "WARNING"):
+            build_master_audio(self.video.pk)
+        event = self.video.events.get(action="master_failed")
+        self.assertEqual(event.task, "master")

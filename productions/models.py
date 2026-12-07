@@ -127,7 +127,12 @@ class SourceFile(models.Model):
     name_received_on = models.DateField("reçu le (WhatsApp)", null=True, blank=True)
     name_sequence = models.PositiveIntegerField("numéro dans le nom", null=True, blank=True)
 
-    # Rempli par l'alignement (étape 0 du projet)
+    # Ordre dans la vidéo, choisi par l'équipe en glissant les fichiers (vide : ordre chronologique)
+    position = models.PositiveIntegerField("ordre dans la vidéo", null=True, blank=True)
+    # Vide : automatique (un fichier daté d'avant le culte est écarté) ; sinon choix de l'équipe.
+    included = models.BooleanField("dans la vidéo", null=True, blank=True)
+    # Forme d'onde : pics d'amplitude (0 à 1) à intervalles réguliers, pour l'écran d'ordre.
+    waveform = models.JSONField("forme d'onde", default=list, blank=True)
     device = models.CharField("appareil", max_length=16, choices=Device.choices, default=Device.UNKNOWN)
     timeline_offset = models.FloatField("position sur la frise (s)", null=True, blank=True)
     duplicate_of = models.ForeignKey(
@@ -373,6 +378,9 @@ class VideoEvent(models.Model):
         APPROVED = "approved", "Approuvée"
         SENT_BACK = "sent_back", "Renvoyée"
         PUBLISHED = "published", "Marquée publiée"
+        ORDERED = "ordered", "Ordre des fichiers"
+        MASTER_BUILT = "master_built", "Piste maîtresse construite"
+        MASTER_FAILED = "master_failed", "Échec de la piste maîtresse"
 
     class Task(models.TextChoices):
         """Tâche automatique concernée, pour pouvoir relancer celles qui ont échoué."""
@@ -380,6 +388,7 @@ class VideoEvent(models.Model):
         TRANSCRIPTION = "transcription", "Transcription"
         METADATA = "metadata", "Thème, titre, description et tags"
         SHORTS = "shorts", "Extraits pour les Shorts"
+        MASTER = "master", "Piste maîtresse"
 
     video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="events")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)

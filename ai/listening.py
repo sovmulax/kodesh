@@ -24,6 +24,7 @@ from django.utils import timezone
 from library.models import Speaker
 from processing.dating import source_date
 from productions import journal
+from productions.models import SourceFile
 
 from . import remote_transcription, themes, transcription
 from .models import AITask, AIUsage
@@ -125,8 +126,6 @@ def transcribe_with_openrouter(sources):
 
 def attach_usages(usages):
     """Rattache la consommation de chaque fichier transcrit à la vidéo du fichier."""
-    from productions.models import SourceFile
-
     for source_pk, video_id in SourceFile.objects.filter(pk__in=usages).values_list("pk", "video_id"):
         AIUsage.objects.filter(pk=usages[source_pk]).update(video_id=video_id)
 
@@ -191,6 +190,15 @@ def chronological(sources):
     return sorted(sources, key=key)
 
 
+def in_video_order(sources):
+    """L'ordre choisi par l'équipe s'il existe (les fichiers sans place à la fin), sinon chronologique."""
+    sources = chronological(sources)
+    if all(s.position is None for s in sources):
+        return sources
+    rank = {s.pk: i for i, s in enumerate(sources)}
+    return sorted(sources, key=lambda s: (s.position is None, s.position or 0, rank[s.pk]))
+
+
 def _families(hints):
     return {themes._stem(themes.fold(word)) for word in hints.keywords}
 
@@ -198,13 +206,18 @@ def _families(hints):
 def flag_sources(video, sources):
     """Écarte les fichiers antérieurs au culte, signale ceux qui parlent d'autre chose.
 
-    Renvoie les fichiers retenus pour la vidéo.
+    Le choix de l'équipe (case « dans la vidéo ») l'emporte sur ces règles. Renvoie les
+    fichiers retenus pour la vidéo.
     """
     kept = []
     for source in sources:
         flags = {}
         day = source_date(source)
-        if video.event_date and day and day < video.event_date:
+        if source.included is False:
+            flags["ecarte"] = "Retiré de la vidéo par l'équipe."
+        elif source.included:
+            kept.append(source)
+        elif video.event_date and day and day < video.event_date:
             flags["ecarte"] = (
                 f"Daté du {day:%d/%m/%Y}, avant le culte du {video.event_date:%d/%m/%Y} : "
                 "sans doute un autre enregistrement. Écarté de la vidéo."
@@ -282,18 +295,41 @@ def provisional_segments(sources):
     """
     segments, offset = [], 0.0
     for source in sources:
+        source.timeline_offset = offset
         segments += [_shifted(seg, offset) for seg in source.transcript_segments]
         last_end = max((seg["end"] for seg in source.transcript_segments), default=0.0)
         offset += max(source.duration_seconds or 0.0, last_end)
     return segments
 
 
+def _store_offsets(sources, kept):
+    kept_pks = {s.pk for s in kept}
+    for source in sources:
+        offset = source.timeline_offset if source.pk in kept_pks else None
+        SourceFile.objects.filter(pk=source.pk).update(timeline_offset=offset)
+
+
+def ensure_timeline(video):
+    """Place sur la frise les fichiers d'une vidéo assemblée avant l'écran d'ordre (aucun décalage
+    enregistré alors que la vidéo a une transcription) ; ne fait rien dans les autres cas."""
+    sources = video_sources(video)
+    if video.transcript_segments and sources and all(s.timeline_offset is None for s in sources):
+        assemble_video(video)
+
+
+def kept_sources(video):
+    """Les fichiers qui composent la vidéo, dans l'ordre (ceux de la frise et de la piste maîtresse)."""
+    ensure_timeline(video)
+    return [s for s in in_video_order(video_sources(video)) if s.timeline_offset is not None]
+
+
 def assemble_video(video):
     """Transcription provisoire, frise provisoire, indices et premières propositions pour la vidéo."""
-    sources = chronological([s for s in video_sources(video) if s.transcribed_at])
+    sources = in_video_order(video_sources(video))
     kept = flag_sources(video, sources)
     texts = [s.transcript for s in kept if s.transcript.strip()]
     segments = provisional_segments(kept)
+    _store_offsets(sources, kept)
     text = "\n".join(texts)
     hints = themes.analyze(text, segments)
 

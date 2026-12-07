@@ -29,10 +29,13 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Écran d'attente : avancement et journal en direct de l'analyse | Fait |
 | Regroupement des fichiers d'un dépôt en vidéos (un culte = une vidéo) : dates, transcriptions, puis IA ; correction à la main depuis la page du dépôt | Fait (testé avec l'IA simulée) |
 | Aperçu visuel des modèles (déroulé, écran 16:9, Short 9:16, fiche YouTube, assets), seul ou rempli avec une vidéo | Fait |
-| Alignement des deux téléphones, trous, piste maîtresse, parole/musique | **Étape 0** : attend de vrais enregistrements |
+| Ordre des audios à la main : formes d'onde, glisser-déposer, case « dans la vidéo » ; les Shorts suivent leur fichier | Fait |
+| Piste maîtresse : fichiers mis bout à bout dans l'ordre choisi, normalisés au volume du modèle (`loudnorm` en deux passes, FLAC) | Fait (vérifié sur de vrais M4A : −14 LUFS) |
+| Détection des trous | À faire |
+| Détection parole/musique, meilleure source automatique | Abandonné : l'équipe choisit les fichiers gardés |
 | Traitement audio, rendu vidéo, rendu des Shorts | Après l'étape 0 |
 
-Un dépôt peut contenir plusieurs cultes : après l'écoute, ses fichiers sont regroupés en autant de vidéos (voir `ai/grouping.py`). Un fichier que rien ne rattache reste « non classé » ; l'équipe le place depuis la page du dépôt. En attendant l'étape 0, aucune vidéo n'a de trou détecté. Le détail de ce qui est fait et de ce qui reste est dans [SUIVI.md](SUIVI.md).
+Un dépôt peut contenir plusieurs cultes : après l'écoute, ses fichiers sont regroupés en autant de vidéos (voir `ai/grouping.py`). Un fichier que rien ne rattache reste « non classé » ; l'équipe le place depuis la page du dépôt. Sur la page de la vidéo, l'équipe range les fichiers dans l'ordre voulu (glisser-déposer ou flèches, avec la forme d'onde de chacun) et décoche ceux à laisser de côté ; la piste maîtresse se construit ensuite d'un clic. Les formes d'onde des fichiers déposés avant cette version se calculent avec `python manage.py formes_d_onde`. Aucune vidéo n'a encore de trou détecté. Le détail de ce qui est fait et de ce qui reste est dans [SUIVI.md](SUIVI.md).
 
 ### Retrouver le thème d'une vidéo
 

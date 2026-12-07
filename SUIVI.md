@@ -3,24 +3,25 @@
 État au **6 décembre 2026**, d'après le découpage en versions du [BRAINSTORM](BRAINSTORM.md) (section 11).
 À tenir à jour à chaque session.
 
-Légende : ✅ fait · 🟡 en partie · ⬜ à faire
+Légende : ✅ fait · 🟡 en partie · ⬜ à faire · ❌ abandonné
 
 ## En bref
 
 - **Le circuit humain est prêt** : dépôt, écoute, regroupement en vidéos, fiche YouTube rédigée par l'IA, Shorts proposés, approbation, publication. Tout est testé de bout en bout.
-- **Ce qui manque, c'est la fabrication de la vidéo** : alignement des téléphones, trous, piste maîtresse, traitement du son, rendu MP4. Tout cela dépend de l'**étape 0**, qui attend de vrais enregistrements des deux téléphones.
+- **L'étape 0 est lancée** : l'ordre des audios se règle à la main (formes d'onde, glisser-déposer) et la piste maîtresse est construite au bon volume. La détection parole/musique est abandonnée.
+- **Ce qui manque encore pour fabriquer la vidéo** : la détection des trous et le rendu MP4.
 - Conséquence visible aujourd'hui : une vidéo reste « À valider », car le bouton « Lancer le rendu » n'existe pas encore.
 
 ## Étape 0 : preuve de concept sur de vrais fichiers
 
-Bloquée tant que les fichiers d'un ou deux vrais cultes, enregistrés par **les deux téléphones**, ne sont pas disponibles.
+Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait **à la main** au moment de préparer la vidéo, et la détection parole/musique est **abandonnée** (voir le [BRAINSTORM](BRAINSTORM.md), section 13).
 
 | | Tâche | État |
 |---|---|---|
-| ⬜ | Alignement des deux téléphones (le point le plus important) | Pas commencé |
+| ✅ | Alignement : ordre des audios | Fait à la main sur la page de la vidéo : chaque fichier avec sa forme d'onde (clic = écouter à cet endroit), glisser-déposer ou flèches, case « dans la vidéo ». Les Shorts suivent leur fichier quand l'ordre change ; ceux d'un fichier retiré sont supprimés. Commande `formes_d_onde` pour les fichiers déjà déposés |
 | ⬜ | Détection des trous et de leur couverture | Pas commencé (les cartes « trou » existent, mais rien ne crée de trou) |
-| ⬜ | Détection parole/musique et choix de la meilleure source | Une estimation de la part de parole existe par fichier, rien de plus |
-| ⬜ | Chaîne audio complète, écoutée avant/après | Pas commencé |
+| ❌ | Détection parole/musique et choix de la meilleure source | **Abandonné** : l'équipe choisit les fichiers gardés avec la case « dans la vidéo » |
+| 🟡 | Chaîne audio complète, écoutée avant/après | Piste maîtresse : fichiers bout à bout (fondus de 0,15 s aux raccords), `loudnorm` en deux passes au volume cible du modèle, FLAC 48 kHz. Vérifiée sur de vrais M4A (−14,3 LUFS, crête −1 dB). Écoute avant (lecteur de chaque fichier) et après (lecteur de la piste). Pas de traitement propre à la parole (compression, réduction du bruit) |
 | 🟡 | Vitesse de la transcription sur un CPU de VPS | faster-whisper fonctionne ; vitesse jamais mesurée sur un vrai VPS. La transcription rapide par OpenRouter contourne le problème si besoin |
 
 ## V0 : audios vers vidéos (le cœur)
@@ -30,12 +31,12 @@ Bloquée tant que les fichiers d'un ou deux vrais cultes, enregistrés par **les
 | ✅ | Comptes, 2 rôles, approbation par l'administrateur | Groupes « Administrateur » et « Membre », permission d'approuver, circuit complet (à valider → à approuver → approuvée → publiée, renvoi pour corrections) |
 | ✅ | Bibliothèque d'assets et modèles dans l'admin | Logo, fonds, intro, outro, jingles, musiques, polices, blocs de texte ; modèles avec profil audio, style visuel, gabarits, réglages des Shorts. **Nouveau** : liste des modèles et aperçu visuel (page « Modèles », et depuis chaque vidéo) |
 | ✅ | Dépôt multiple | M4A, MP3, WAV, AAC, OGG, Opus, FLAC, AMR, 3GP ; journal en direct pendant l'analyse |
-| 🟡 | Alignement des deux téléphones, ordre, séparation par culte | **Séparation par culte faite** : un dépôt peut donner plusieurs vidéos, regroupées d'après les dates, les transcriptions puis l'IA, et corrigeables à la main. Ordre : d'après les dates et les noms de fichiers. **Alignement : à faire** (étape 0) |
+| ✅ | Alignement des deux téléphones, ordre, séparation par culte | **Séparation par culte faite** : un dépôt peut donner plusieurs vidéos, regroupées d'après les dates, les transcriptions puis l'IA, et corrigeables à la main. **Ordre** : proposé d'après les dates et les noms de fichiers, puis réglé à la main (glisser-déposer avec les formes d'onde) |
 | 🟡 | Cartes « trou » : écouter, puis combler ou couper | Cartes et décisions faites ; détection des trous et écoute du passage à faire |
-| ⬜ | Piste maîtresse : meilleure source par passage | Étape 0 |
-| ⬜ | Frise de contrôle, « écouter le raccord » | Étape 0 |
+| 🟡 | Piste maîtresse : meilleure source par passage | Piste construite d'un clic depuis la page de la vidéo ; le choix des sources est fait par l'équipe (pas de choix automatique par passage) |
+| 🟡 | Frise de contrôle, « écouter le raccord » | L'écran d'ordre sert de frise (formes d'onde, écoute de chaque fichier, puis de la piste maîtresse) ; pas encore d'écoute ciblée d'un raccord |
 | 🟡 | Coupe du début et de la fin | Saisie dans la fiche de la vidéo ; appliquée au rendu, qui reste à faire |
-| ⬜ | Traitement audio parole/musique, −14 LUFS | Réglages dans le modèle (volume cible, crête) ; traitement à faire |
+| 🟡 | Traitement audio parole/musique, −14 LUFS | Normalisation au volume cible du modèle faite (piste maîtresse) ; pas de traitement distinct parole/musique (abandonné) |
 | 🟡 | Image fixe et forme d'onde | Choix dans le modèle et aperçu visuel ; rendu à faire |
 | ✅ | Titre et description par gabarits (modifiables) | Gabarit de titre `{titre} \| {orateur} \| Culte du {date}`, pied de description, tags fixes |
 | 🟡 | Export MP4 et fiche à copier | Aide-mémoire YouTube Studio (playlist, visibilité) et téléchargement de la vidéo approuvée ; le rendu MP4 lui-même est à faire |
@@ -79,12 +80,12 @@ Bloquée tant que les fichiers d'un ou deux vrais cultes, enregistrés par **les
 
 ## Questions encore ouvertes
 
-1. **Fichiers réels des deux téléphones** pour l'étape 0 : c'est ce qui débloque presque tout ce qui reste.
+1. **Fichiers réels des deux téléphones** : utiles pour régler la détection des trous.
 2. **Hébergeur** à choisir, dans l'enveloppe de 20 à 50 € par mois.
 3. **Vrais services** : refaire le test de bout en bout avec faster-whisper et OpenRouter réels, sur de vrais enregistrements.
 
 ## Prochaines étapes suggérées
 
-1. Récupérer de vrais enregistrements des deux téléphones et lancer l'étape 0 (alignement d'abord).
-2. Rendu MP4 minimal (image fixe ou fond vidéo, logo, intro, outro, son normalisé), pour que les vidéos puissent enfin passer « À approuver ».
+1. Détection des trous (fin de l'étape 0).
+2. Rendu MP4 minimal (image fixe ou fond vidéo, logo, intro, outro, à partir de la piste maîtresse), pour que les vidéos puissent enfin passer « À approuver ».
 3. Rendu vertical des Shorts avec sous-titres incrustés.

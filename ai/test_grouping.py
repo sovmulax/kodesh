@@ -225,3 +225,84 @@ class GroupingTests(TestCase):
         source = SourceFile.objects.select_related("batch").get(video=culte)
         with self.assertRaises(grouping.MoveError):
             grouping.move_source(source, grouping.NEW, user=self.user)
+
+
+@override_settings(OPENROUTER_API_KEY="", OPENROUTER_SIMULATION=False)
+class OrderTests(TestCase):
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.user = factories.member()
+        self.video = factories.video(user=self.user)
+        self.files = [self.add(name, 100) for name in ("a.m4a", "b.m4a", "c.m4a")]
+        from . import listening
+
+        listening.assemble_video(self.video)
+
+    def add(self, name, duration):
+        source = SourceFile(batch=self.video.batch, video=self.video, original_name=name, duration_seconds=duration,
+                            name_recorded_at=moment(6, 10, len(name) + ord(name[0]) % 10))
+        source.file.save(name, ContentFile(b"audio"), save=False)
+        source.save()
+        return source
+
+    def test_video_assembled_before_the_order_screen_gets_its_timeline_back(self):
+        from . import listening
+
+        for source in self.files:
+            SourceFile.objects.filter(pk=source.pk).update(
+                transcript="Parole.", transcript_segments=[{"start": 0.0, "end": 5.0, "text": "Parole."}])
+        listening.assemble_video(self.video)
+        SourceFile.objects.filter(video=self.video).update(timeline_offset=None)   # comme avant la migration 0006
+        self.video.refresh_from_db()
+
+        kept = listening.kept_sources(self.video)
+        self.assertEqual([s.original_name for s in kept], ["a.m4a", "b.m4a", "c.m4a"])
+        self.assertEqual([s.timeline_offset for s in kept], [0, 100, 200])
+
+    def test_new_order_shifts_shorts_and_drops_those_of_a_removed_file(self):
+        from productions.models import Short
+
+        a, b, c = self.files
+        in_b = Short.objects.create(video=self.video, start=110, end=150)   # dans b (100 → 200)
+        in_c = Short.objects.create(video=self.video, start=210, end=250)   # dans c (200 → 300)
+        moved, removed = grouping.set_order(self.video, [b.pk, a.pk, c.pk], [b.pk, a.pk], user=self.user)
+        self.assertEqual((moved, removed), (1, 1))
+        in_b.refresh_from_db()
+        self.assertEqual((in_b.start, in_b.end), (10, 50), "b passe en tête : son Short le suit")
+        self.assertFalse(Short.objects.filter(pk=in_c.pk).exists(), "c est retiré de la vidéo")
+        for source in self.files:
+            source.refresh_from_db()
+        self.assertEqual([(s.position, s.included, s.timeline_offset) for s in (a, b, c)],
+                         [(2, True, 100.0), (1, True, 0.0), (3, False, None)])
+        self.assertIn("b.m4a → a.m4a → c.m4a (retiré)", self.video.events.get(action="ordered").comment)
+
+    def test_the_list_must_match_the_video(self):
+        a, b, _c = self.files
+        with self.assertRaises(grouping.MoveError):
+            grouping.set_order(self.video, [a.pk, b.pk], [a.pk], user=self.user)
+        with self.assertRaises(grouping.MoveError):
+            grouping.set_order(self.video, [f.pk for f in self.files], [], user=self.user)
+
+    def test_order_page_and_save(self):
+        from django.urls import reverse
+
+        a, b, c = self.files
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]))
+        self.assertContains(page, 'id="order-list"')
+        self.assertContains(page, "Construire la piste maîtresse")
+        response = self.client.post(reverse("productions:video_order", args=[self.video.pk]),
+                                    {"order": [c.pk, a.pk, b.pk], "included": [c.pk, a.pk, b.pk]})
+        self.assertRedirects(response, reverse("productions:video_detail", args=[self.video.pk]),
+                             fetch_redirect_response=False)
+        from . import listening
+
+        self.assertEqual([s.pk for s in listening.kept_sources(self.video)], [c.pk, a.pk, b.pk])
+
+        with mock.patch("productions.views.build_master_audio") as task, self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("productions:video_ai", args=[self.video.pk, "master"]))
+        task.delay.assert_called_once_with(self.video.pk, self.user.pk)
