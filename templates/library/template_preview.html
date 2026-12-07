@@ -38,6 +38,12 @@
       {% elif step.asset %}
         <span class="small">{{ step.asset.name }}</span>
         {% with item=step %}{% partial media %}{% endwith %}
+        {% if step.music.asset %}
+        <span class="small">{% include "includes/icon.html" with name="mic" %} Son : {{ step.music.asset.name }} <span class="muted">(remplace celui de la vidéo)</span></span>
+        {% with item=step.music %}{% partial media %}{% endwith %}
+        {% else %}
+        <span class="small muted">Son : celui de la vidéo</span>
+        {% endif %}
       {% else %}
         <span class="small muted">Aucun{% if step.label == "Intro" %}e intro{% else %}e outro{% endif %} : la vidéo {% if step.label == "Intro" %}commence directement par le culte{% else %}s'arrête à la fin du culte{% endif %}.</span>
       {% endif %}
@@ -128,7 +134,7 @@
       {% for item in library_assets %}<li><strong>{{ item.label }}</strong> · {{ item.asset.name }}{% if item.asset.is_default %} <span class="badge badge-analyzed">par défaut</span>{% endif %}
         {% if item.media == "audio" %}<div>{% partial media %}</div>{% endif %}</li>{% endfor %}
     </ul>
-    <p class="small muted">Musiques, jingles et polices ne sont pas encore reliés aux modèles.</p>
+    <p class="small muted">Un jingle ou une musique peut accompagner l'intro ou l'outro (réglages du modèle, dans « Réglages avancés ») ; la police par défaut sert au bandeau de l'orateur.</p>
     {% else %}
     <p class="small muted">Aucune musique, aucun jingle ni aucune police dans la bibliothèque.</p>
     {% endif %}

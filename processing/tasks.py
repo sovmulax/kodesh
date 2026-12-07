@@ -1,6 +1,7 @@
 """Tâches d'analyse, exécutées par le worker Celery (file « analysis »)."""
 import hashlib
 import logging
+from pathlib import Path
 
 from celery import shared_task
 from django.conf import settings
@@ -8,7 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from productions import journal, workflow
-from productions.models import Batch, Short, Video
+from productions.models import Batch, Short, SourceFile, Video
 
 from . import filename_hints
 from .probe import ProbeError, probe
@@ -50,6 +51,31 @@ def read_free_hints(source):
     source.waveform = waveform_of(source)
     source.analyzed_at = timezone.now()
     source.save()
+    if source.has_video:
+        filmstrip_of(source)
+
+
+def filmstrip_of(source):
+    """Bande de vignettes d'un rush pour l'écran de montage ; sans elle, la frise montre un aplat."""
+    from . import filmstrip
+
+    name = f"filmstrips/source-{source.pk}.jpg"
+    target = Path(settings.MEDIA_ROOT) / name
+    try:
+        frames = filmstrip.make(source.file.path, source.duration_seconds, target)
+    except filmstrip.FilmstripError as exc:
+        logger.warning("Vignettes impossibles pour %s : %s", source, exc)
+        return False
+    SourceFile.objects.filter(pk=source.pk).update(filmstrip=name, filmstrip_frames=frames)
+    source.filmstrip, source.filmstrip_frames = name, frames
+    return True
+
+
+@shared_task
+def make_filmstrip(source_id):
+    source = SourceFile.objects.filter(pk=source_id, has_video=True).first()
+    if source and source.duration_seconds:
+        filmstrip_of(source)
 
 
 def waveform_of(source):
@@ -124,8 +150,9 @@ def _analyze(batch):
     # Les vidéos naissent après l'écoute, quand les fichiers sont regroupés par culte (ai.grouping).
     # TODO(étape 0) : alignement des deux téléphones, détection des trous et des passages
     # parole/musique, piste maîtresse.
+    manual = batch.is_manual
     with transaction.atomic():
-        if settings.TRANSCRIPTION_ENABLED:
+        if settings.TRANSCRIPTION_ENABLED and not manual:
             # Étape 2 : écouter, puis regrouper.
             from ai.tasks import queue_for, transcribe_batch
 
@@ -133,14 +160,22 @@ def _analyze(batch):
             queue = queue_for(batch)
             transaction.on_commit(lambda: transcribe_batch.apply_async(args=[batch.pk], queue=queue))
         else:
+            # Mode manuel : une seule vidéo, rien n'est écouté.
             # Sans transcription, le regroupement ne s'appuie que sur les dates.
-            from ai.grouping import group_batch
+            from ai.grouping import group_batch, group_together
 
-            group_batch(batch, use_ai=False)
+            if manual:
+                group_together(batch)
+            else:
+                group_batch(batch, use_ai=False)
             for video in batch.videos.filter(status=Video.Status.ANALYZING):
                 workflow.analysis_finished(video)
             Batch.objects.filter(pk=batch.pk).update(status=Batch.Status.ANALYZED)
-            journal.note(batch, "Analyse terminée (transcription désactivée).", journal.Level.SUCCESS)
+            if manual:
+                journal.note(batch, "Analyse terminée. Mode manuel : rien n'a été transcrit, renseignez la fiche "
+                                    "YouTube de la vidéo vous-même.", journal.Level.SUCCESS)
+            else:
+                journal.note(batch, "Analyse terminée (transcription désactivée).", journal.Level.SUCCESS)
     logger.info("Dépôt %s analysé (%s fichiers).", batch.pk, batch.sources.count())
 
 
@@ -212,8 +247,9 @@ def render_video(video_id):
 
     from . import render
 
-    video = Video.objects.select_related("template__logo", "template__intro", "template__outro", "speaker").get(
-        pk=video_id)
+    video = Video.objects.select_related(
+        "template__logo", "template__intro", "template__outro", "template__intro_audio", "template__outro_audio",
+        "speaker").get(pk=video_id)
     if video.status != Video.Status.RENDERING:
         logger.warning("Rendu de la vidéo %s ignoré : statut « %s ».", video.pk, video.status)
         return

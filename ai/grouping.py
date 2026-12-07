@@ -321,6 +321,23 @@ def group_batch(batch, *, use_ai=True):
     return [video for video, _group in placed]
 
 
+def group_together(batch):
+    """Mode manuel : tous les fichiers du dépôt forment une seule vidéo (les rushes d'un culte)."""
+    sources = [s for s in listening.sources_to_listen(batch) if s.video_id is None]
+    if sources:
+        with transaction.atomic():
+            spare = batch.videos.filter(sources__isnull=True, status=Video.Status.ANALYZING).order_by("pk").first()
+            video = spare or _new_video(batch)
+            SourceFile.objects.filter(pk__in=[s.pk for s in sources]).update(video=video)
+            _set_event_date(video)
+            _attach_duplicates(batch)
+        names = ", ".join(s.original_name for s in sources)
+        date = f", culte du {video.event_date:%d/%m/%Y}" if video.event_date else ""
+        journal.note(batch, f"Vidéo n° {video.pk}{date} : {names} (mode manuel, tous les fichiers ensemble).")
+    else:
+        _attach_duplicates(batch)
+
+
 # --- Correction par l'équipe -----------------------------------------------------------------
 
 

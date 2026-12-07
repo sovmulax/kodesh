@@ -62,7 +62,7 @@
   {% if batch.status == "error" %}
     <pre class="error">{{ batch.error_message }}</pre>
   {% else %}
-    <p class="small muted">{{ videos|length }} vidéo{{ videos|length|pluralize }} : les fichiers ont été regroupés par culte d'après leurs dates et leurs transcriptions. Si un fichier n'est pas dans la bonne vidéo, changez-le de vidéo dans la liste des fichiers ci-dessous.</p>
+    <p class="small muted">{{ videos|length }} vidéo{{ videos|length|pluralize }} : {% if batch.is_manual %}mode manuel, tous les fichiers sont dans la même vidéo, dont vous remplissez la fiche vous-même.{% else %}les fichiers ont été regroupés par culte d'après leurs dates et leurs transcriptions.{% endif %} Si un fichier n'est pas dans la bonne vidéo, changez-le de vidéo dans la liste des fichiers ci-dessous.</p>
     <div class="batch-videos">
       {% for video in videos %}
       <a class="batch-video" href="{% url 'productions:video_detail' video.pk %}">
@@ -114,7 +114,7 @@
     {% elif source.transcription_error and not source.transcribed_at %}
       <p class="small error">Transcription impossible : {{ source.transcription_error|truncatechars:240 }}</p>
     {% elif not source.transcribed_at %}
-      <p class="small muted">{% if batch.status == "transcribing" %}Transcription en cours…{% else %}Pas encore transcrit.{% endif %}</p>
+      <p class="small muted">{% if batch.is_manual %}Mode manuel : pas de transcription.{% elif batch.status == "transcribing" %}Transcription en cours…{% else %}Pas encore transcrit.{% endif %}</p>
     {% else %}
       {% if source.transcription_error %}<p class="flag small">Transcription incomplète : {{ source.transcription_error|truncatechars:240 }}</p>{% endif %}
       {% if source.theme_hints.ecarte %}<p class="flag small">{{ source.theme_hints.ecarte }}</p>{% endif %}

@@ -72,6 +72,29 @@ class AdminIconsTests(SimpleTestCase):
                 self.assertLessEqual(used, colors)
 
 
+class IntroOutroAudioTests(TestCase):
+    def test_an_audio_needs_the_video_it_goes_with(self):
+        from django.core.exceptions import ValidationError
+
+        jingle = Asset.objects.create(name="Jingle", kind=Asset.Kind.JINGLE, file="assets/jingle.mp3")
+        template = ProductionTemplate(name="Culte", outro_audio=jingle)
+        with self.assertRaises(ValidationError) as caught:
+            template.full_clean()
+        self.assertIn("outro_audio", caught.exception.message_dict)
+
+    def test_the_preview_shows_which_sound_goes_with_the_intro(self):
+        from django.urls import reverse
+
+        from productions.tests import factories
+
+        intro = Asset.objects.create(name="Intro 2026", kind=Asset.Kind.INTRO, file="assets/intro.mp4")
+        music = Asset.objects.create(name="Louange douce", kind=Asset.Kind.MUSIC, file="assets/louange.mp3")
+        template = ProductionTemplate.objects.create(name="Culte", intro=intro, intro_audio=music)
+        self.client.force_login(factories.member())
+        page = self.client.get(reverse("library:template_preview", args=[template.pk]))
+        self.assertContains(page, "Son : Louange douce")
+
+
 class TemplatePreviewTests(TestCase):
     def setUp(self):
         import shutil

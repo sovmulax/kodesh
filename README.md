@@ -37,6 +37,9 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Rendu des vidéos issues d'audios : piste maîtresse sur le fond du modèle (image fixe ou vidéo en boucle), forme d'onde animée si le modèle la demande, mêmes intro, outro, logo et bandeau | Fait (environ 13 fois plus rapide que la durée de la vidéo avec une image fixe, 6 fois avec la forme d'onde) |
 | Rendu des Shorts retenus : vertical 1080×1920, image entière sur fond flouté, logo, titre, sous-titres synchronisés | Fait (titre et sous-titres : ffmpeg avec `drawtext`) |
 | Interface en parcours : barre latérale, accueil en cartes, vidéo en 5 étapes, page de suivi du rendu, dépôt séparé pour les rushes | Fait |
+| Écran de montage : moniteur et frise (vignettes des rushes, forme d'onde), début, fin et passages retirés à la souris, appliqués au rendu | Fait |
+| Audio de l'intro et de l'outro choisi dans le modèle (jingle ou musique), à la place du son de ces vidéos | Fait |
+| Mode manuel au dépôt des rushes : pas de transcription, une seule vidéo, fiche remplie à la main (transcription collée facultative) | Fait |
 
 Un dépôt peut contenir plusieurs cultes : après l'écoute, ses fichiers sont regroupés en autant de vidéos (voir `ai/grouping.py`). Un fichier que rien ne rattache reste « non classé » ; l'équipe le place depuis la page du dépôt. Sur la page de la vidéo, l'équipe range les fichiers dans l'ordre voulu (glisser-déposer ou flèches, avec la forme d'onde de chacun) et décoche ceux à laisser de côté ; la piste maîtresse se construit ensuite d'un clic. Les formes d'onde des fichiers déposés avant cette version se calculent avec `python manage.py formes_d_onde`. Aucune vidéo n'a encore de trou détecté. Le détail de ce qui est fait et de ce qui reste est dans [SUIVI.md](SUIVI.md).
 

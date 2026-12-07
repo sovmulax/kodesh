@@ -134,6 +134,18 @@ class ProductionTemplate(models.Model):
         Asset, verbose_name="outro", null=True, blank=True, on_delete=models.SET_NULL,
         related_name="+", limit_choices_to={"kind": Asset.Kind.OUTRO},
     )
+    intro_audio = models.ForeignKey(
+        Asset, verbose_name="audio de l'intro", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", limit_choices_to={"kind__in": [Asset.Kind.JINGLE, Asset.Kind.MUSIC]},
+        help_text="Jingle ou musique joué pendant l'intro, à la place de son propre son. "
+                  "Coupé à la durée de l'intro, avec un fondu à la fin.",
+    )
+    outro_audio = models.ForeignKey(
+        Asset, verbose_name="audio de l'outro", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", limit_choices_to={"kind__in": [Asset.Kind.JINGLE, Asset.Kind.MUSIC]},
+        help_text="Jingle ou musique joué pendant l'outro, à la place de son propre son. "
+                  "Coupé à la durée de l'outro, avec un fondu à la fin.",
+    )
 
     # Textes
     title_pattern = models.CharField(
@@ -181,6 +193,10 @@ class ProductionTemplate(models.Model):
             errors["shorts_duration_min"] = "Le minimum dépasse le maximum."
         if self.shorts_duration_max > 180:
             errors["shorts_duration_max"] = "YouTube limite les Shorts à 3 minutes (180 s)."
+        if self.intro_audio_id and not self.intro_id:
+            errors["intro_audio"] = "Choisissez d'abord la vidéo d'intro que cet audio accompagne."
+        if self.outro_audio_id and not self.outro_id:
+            errors["outro_audio"] = "Choisissez d'abord la vidéo d'outro que cet audio accompagne."
         if errors:
             raise ValidationError(errors)
 

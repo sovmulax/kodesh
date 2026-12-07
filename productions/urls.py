@@ -15,6 +15,7 @@ urlpatterns = [
     path("videos/<int:pk>/apercu/", views.video_preview, name="video_preview"),
     path("videos/<int:pk>/ordre/", views.video_order, name="video_order"),
     path("videos/<int:pk>/rendu/", views.video_render, name="video_render"),
+    path("videos/<int:pk>/montage/", views.video_montage, name="video_montage"),
     path("videos/<int:pk>/ia/<str:kind>/", views.video_ai, name="video_ai"),
     path("videos/<int:pk>/<str:action>/", views.video_action, name="video_action"),
     path("trous/<int:pk>/", views.gap_decide, name="gap_decide"),

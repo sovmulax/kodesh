@@ -164,7 +164,8 @@
       {% endif %}
     </div>
     {% if can_edit and ai_simulated and video.transcript %}<p class="callout callout-warn small">IA simulée : les propositions sont tirées de la transcription, sans modèle de langue. À ne pas publier telles quelles.</p>{% endif %}
-    {% if can_edit and not video.transcript %}<p class="small muted">L'IA pourra proposer titre, description et tags une fois la transcription faite.</p>{% endif %}
+    {% if video.is_manual %}<p class="callout small">Mode manuel : rien n'a été transcrit. Renseignez la fiche vous-même{% if can_edit and not video.transcript %}, ou collez la transcription en bas du formulaire pour que l'IA la rédige{% endif %}.</p>
+    {% elif can_edit and not video.transcript %}<p class="small muted">L'IA pourra proposer titre, description et tags une fois la transcription faite.</p>{% endif %}
     <form method="post" action="{% url 'productions:video_update' video.pk %}" class="form-grid">
       {% csrf_token %}<input type="hidden" name="etape" value="fiche">
       {% include "includes/form_fields.html" with form=form %}
@@ -187,8 +188,10 @@
     <section class="card">
       <h2>Ce que dit la transcription</h2>
       {% with hints=video.hints %}
-      {% if video.status == "analyzing" %}
+      {% if video.status == "analyzing" and not video.is_manual %}
         <p class="muted small"><span class="spinner small-spinner" aria-hidden="true"></span> Transcription et recherche du thème en cours…</p>
+      {% elif video.is_manual and not video.transcript %}
+        <p class="muted small">Mode manuel : pas de transcription automatique. Celle que vous saisissez dans le formulaire apparaîtra ici.</p>
       {% elif not video.transcript %}
         <p class="muted small">Pas de transcription : le thème n'a pas pu être retrouvé automatiquement.</p>
       {% endif %}
@@ -237,16 +240,32 @@
     </div>
   </div>
   <ol class="flow">
-    <li class="flow-step{% if not video.template.intro %} flow-missing{% endif %}"><small>Intro</small><strong>{{ video.template.intro.name|default:"aucune" }}</strong></li>
+    <li class="flow-step{% if not video.template.intro %} flow-missing{% endif %}"><small>Intro</small><strong>{{ video.template.intro.name|default:"aucune" }}</strong>{% if video.template.intro and video.template.intro_audio %}<span class="small muted">son : {{ video.template.intro_audio.name }}</span>{% endif %}</li>
     <li class="flow-step flow-main"><small>Contenu</small><strong>{% if render_kind == "rush" %}Rushes bout à bout{% elif render_kind == "audio" %}Piste maîtresse sur {{ video.template.get_visual_style_display|lower }}{% else %}—{% endif %}</strong><span class="small muted">logo{% if video.speaker %}, bandeau « {{ video.speaker }} »{% endif %}</span></li>
-    <li class="flow-step{% if not video.template.outro %} flow-missing{% endif %}"><small>Outro</small><strong>{{ video.template.outro.name|default:"aucune" }}</strong></li>
+    <li class="flow-step{% if not video.template.outro %} flow-missing{% endif %}"><small>Outro</small><strong>{{ video.template.outro.name|default:"aucune" }}</strong>{% if video.template.outro and video.template.outro_audio %}<span class="small muted">son : {{ video.template.outro_audio.name }}</span>{% endif %}</li>
   </ol>
 
-  <form method="post" action="{% url 'productions:video_update' video.pk %}" class="trim-form">
-    {% csrf_token %}<input type="hidden" name="etape" value="rendu"><input type="hidden" name="partie" value="coupe">
-    {% include "includes/form_fields.html" with form=trim_form %}
-    {% if can_edit %}<button type="submit" class="secondary">Enregistrer la coupe</button>{% endif %}
-  </form>
+  {% if render_kind == "rush" or render_kind == "audio" or render_kind == "mixed" %}
+  <div class="montage-entry">
+    <span class="montage-entry-icon" aria-hidden="true">{% include "includes/icon.html" with name="edit" %}</span>
+    <div>
+      <strong>Montage</strong>
+      <p class="small muted">{% if montage.edited %}Durée gardée {{ montage.kept|duration }} sur {{ montage.total|duration }}{% if montage.cuts %} · {{ montage.cuts }} passage{{ montage.cuts|pluralize }} retiré{{ montage.cuts|pluralize }}{% endif %}{% if video.trim_start %} · commence à {{ video.trim_start|duration }}{% endif %}{% if video.trim_end %} · finit à {{ video.trim_end|duration }}{% endif %}.{% else %}Toute la piste est gardée ({{ montage.total|duration }}). Regardez la vidéo sur une frise et coupez à la souris le début, la fin ou les passages à retirer.{% endif %}</p>
+    </div>
+    <a class="button{% if montage.edited %} secondary{% endif %}" href="{% url 'productions:video_montage' video.pk %}">{% include "includes/icon.html" with name="film" %}{% if can_edit %}Ouvrir le montage{% else %}Voir le montage{% endif %}</a>
+  </div>
+  {% endif %}
+
+  {% if can_edit %}
+  <details class="trim-keyboard">
+    <summary class="small">Saisir le début et la fin au clavier</summary>
+    <form method="post" action="{% url 'productions:video_update' video.pk %}" class="trim-form">
+      {% csrf_token %}<input type="hidden" name="etape" value="rendu"><input type="hidden" name="partie" value="coupe">
+      {% include "includes/form_fields.html" with form=trim_form %}
+      <button type="submit" class="secondary">Enregistrer la coupe</button>
+    </form>
+  </details>
+  {% endif %}
 
   <div class="render-launch">
   {% if video.status == "to_validate" or video.status == "sent_back" %}
@@ -256,7 +275,7 @@
       <form method="post" action="{% url 'productions:video_action' video.pk 'render' %}">
         {% csrf_token %}<button type="submit" class="button-large"{% if pending_gaps %} disabled{% endif %}>{% include "includes/icon.html" with name="play" %}{% if video.output %}Relancer le rendu{% else %}Lancer le rendu{% endif %}</button>
       </form>
-      <p class="small muted">MP4 1080p : intro, {% if render_kind == "rush" %}rushes bout à bout{% else %}piste maîtresse sur le fond du modèle ({{ video.template.get_visual_style_display|lower }}){% endif %}, logo, bandeau de l'orateur, outro. Les coupes du début et de la fin sont appliquées.</p>
+      <p class="small muted">MP4 1080p : intro, {% if render_kind == "rush" %}rushes bout à bout{% else %}piste maîtresse sur le fond du modèle ({{ video.template.get_visual_style_display|lower }}){% endif %}, logo, bandeau de l'orateur, outro. Le montage (début, fin et passages retirés) est appliqué.</p>
       {% endif %}
     {% elif render_kind == "mixed" %}
       <button disabled class="button-large">Lancer le rendu</button>
@@ -301,7 +320,7 @@
     {% for short in shorts %}{% partial short %}{% endfor %}
   </div>
   {% elif not video.transcript_segments %}
-  <p class="empty">Les extraits pourront être proposés une fois la transcription faite.</p>
+  <p class="empty">{% if video.is_manual %}Mode manuel : sans transcription horodatée, l'IA ne peut pas proposer d'extraits.{% else %}Les extraits pourront être proposés une fois la transcription faite.{% endif %}</p>
   {% else %}
   <p class="empty">Aucun extrait proposé pour l'instant. Cette étape est facultative.</p>
   {% endif %}

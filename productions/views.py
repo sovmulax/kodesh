@@ -23,9 +23,9 @@ from ai import tasks as ai_tasks
 from ai.models import AITask
 from library.preview import media_type, preview_context
 from processing import render as rendering
-from processing.tasks import analyze_batch, build_master_audio, render_short, render_video
+from processing.tasks import analyze_batch, build_master_audio, make_filmstrip, render_short, render_video
 
-from . import journal, steps, workflow
+from . import editing, journal, steps, workflow
 from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm, VideoTrimForm
 from .models import Batch, Gap, Short, SourceFile, Video, VideoEvent
 
@@ -90,7 +90,8 @@ def _decorate_card(video):
 @permission_required("productions.add_batch", raise_exception=True)
 def batch_create(request, mode=BatchUploadForm.AUDIO):
     fast = ai_services.is_ready(AITask.Key.TRANSCRIPTION)
-    initial = {"transcription_engine": request.session.get("transcription_engine", Batch.TranscriptionEngine.LOCAL)}
+    remembered = "transcription_engine" if mode == BatchUploadForm.AUDIO else f"transcription_engine_{mode}"
+    initial = {"transcription_engine": request.session.get(remembered, Batch.TranscriptionEngine.LOCAL)}
     form = BatchUploadForm(request.POST or None, request.FILES or None, fast_transcription=fast, initial=initial,
                            mode=mode)
     if request.method == "POST" and form.is_valid():
@@ -110,8 +111,8 @@ def batch_create(request, mode=BatchUploadForm.AUDIO):
             journal.note(batch, f"{len(files)} fichier(s) reçu(s), {size} Mo, déposé(s) par {who}. "
                                 f"Transcription : {batch.engine_phrase}.")
             transaction.on_commit(lambda: analyze_batch.delay(batch.pk))
-        if fast:
-            request.session["transcription_engine"] = engine
+        if "transcription_engine" in form.fields:
+            request.session[remembered] = engine
         messages.success(request, f"{batch.sources.count()} fichier(s) déposé(s). L'analyse démarre.")
         return redirect("productions:batch_detail", pk=batch.pk)
     return render(request, "productions/batch_form.html", {"form": form, "mode": mode})
@@ -218,9 +219,19 @@ def _video_context(request, video, **extra):
         publish_track=_publish_track(video),
         send_back_comment=_send_back_comment(video),
         thumb_image=video.template.background.file.url if media_type(video.template.background) == "image" else "",
+        montage=_montage_summary(video, kept),
     )
     context.update(extra)
     return context
+
+
+def _montage_summary(video, kept):
+    """Résumé du montage pour l'étape « Rendu » : durée de la piste, durée gardée, passages retirés."""
+    total = sum(source.duration_seconds or 0.0 for source in kept)
+    cuts = editing.clean_cuts(video.cuts, total)
+    kept_length = editing.kept_length(editing.kept_ranges(total, video.trim_start, video.trim_end, cuts))
+    return {"total": total, "kept": kept_length, "cuts": len(cuts),
+            "edited": bool(cuts or video.trim_start or video.trim_end)}
 
 
 PUBLISH_TRACK = [
@@ -602,6 +613,100 @@ def shorts_render_all(request, pk):
     else:
         messages.info(request, "Aucun Short retenu à créer.")
     return _to_video(request, video.pk, steps.SHORTS)
+
+
+@login_required
+def video_montage(request, pk):
+    """Écran de montage : moniteur, frise des fichiers, début, fin et passages retirés à la souris."""
+    video = get_object_or_404(Video.objects.select_related(
+        "template__intro", "template__outro", "template__intro_audio", "template__outro_audio",
+        "template__background", "template__logo", "speaker"), pk=pk)
+    can_edit = video.is_editable and request.user.has_perm(workflow.EDIT_PERMISSION)
+    kept = listening.kept_sources(video)
+    if request.method == "POST":
+        return _save_montage(request, video, kept, can_edit)
+    missing = [s.pk for s in kept if s.has_video and not s.filmstrip]
+    for source_pk in missing:
+        transaction.on_commit(lambda source_pk=source_pk: make_filmstrip.delay(source_pk))
+    context = {
+        "video": video,
+        "can_edit": can_edit,
+        "kind": rendering.kind_of(kept),
+        "editor": _montage_data(video, kept, can_edit),
+        "preparing_filmstrips": bool(missing),
+    }
+    return render(request, "productions/video_montage.html", context)
+
+
+def _montage_data(video, kept, can_edit):
+    template = video.template
+    clips, offset = [], 0.0
+    for source in kept:
+        duration = source.duration_seconds or 0.0
+        clips.append({
+            "id": source.pk, "name": source.original_name, "url": source.file.url, "start": round(offset, 3),
+            "duration": duration, "video": bool(source.has_video), "peaks": source.waveform or [],
+            "filmstrip": source.filmstrip.url if source.filmstrip else "", "frames": source.filmstrip_frames,
+        })
+        offset += duration
+
+    def bookend(asset, music):
+        if not asset or not asset.file:
+            return None
+        try:
+            info = rendering.clip_info(asset.file.path)
+        except rendering.RenderError:
+            return None
+        return {"name": asset.name, "url": asset.file.url, "duration": info.duration,
+                "music": {"name": music.name, "url": music.file.url} if music and music.file else None}
+
+    background = media_type(template.background)
+    return {
+        "clips": clips,
+        "total": round(offset, 3),
+        "intro": bookend(template.intro, template.intro_audio),
+        "outro": bookend(template.outro, template.outro_audio),
+        "background": {"url": template.background.file.url, "type": background}
+        if background in ("image", "video") else None,
+        "waveform": template.visual_style == template.VisualStyle.WAVEFORM,
+        "logo": {"url": template.logo.file.url, "position": template.logo_position}
+        if template.logo and template.logo.file else None,
+        "banner": {"name": video.speaker.name, "role": video.speaker.role} if video.speaker else None,
+        "trim_start": video.trim_start or 0.0,
+        "trim_end": video.trim_end,
+        "cuts": editing.clean_cuts(video.cuts, offset),
+        "can_edit": can_edit,
+        "save_url": reverse("productions:video_montage", args=[video.pk]),
+        "rendered": bool(video.output),
+    }
+
+
+def _save_montage(request, video, kept, can_edit):
+    import json
+
+    from django.http import JsonResponse
+
+    if not can_edit:
+        return JsonResponse({"error": "Cette vidéo n'est plus modifiable."}, status=403)
+    try:
+        data = json.loads(request.body or b"{}")
+        if not isinstance(data, dict):
+            raise ValueError("JSON inattendu")
+        total = sum(s.duration_seconds or 0.0 for s in kept)
+        trim_start, trim_end, cuts = editing.validate(total, data.get("trim_start"), data.get("trim_end"),
+                                                      data.get("cuts"))
+    except (ValueError, editing.EditError) as exc:
+        return JsonResponse({"error": str(exc) if isinstance(exc, editing.EditError) else "Données illisibles."},
+                            status=400)
+    changed = (trim_start, trim_end, cuts) != (video.trim_start, video.trim_end, video.cuts)
+    if changed:
+        Video.objects.filter(pk=video.pk).update(trim_start=trim_start, trim_end=trim_end, cuts=cuts,
+                                                 updated_at=timezone.now())
+        length = editing.kept_length(editing.kept_ranges(total, trim_start, trim_end, cuts))
+        workflow.log(video, VideoEvent.Action.EDITED, user=request.user,
+                     comment=f"Montage : {len(cuts)} passage{'s' if len(cuts) > 1 else ''} retiré"
+                             f"{'s' if len(cuts) > 1 else ''}, durée gardée {journal.format_seconds(length)}.")
+    return JsonResponse({"trim_start": trim_start, "trim_end": trim_end, "cuts": cuts, "changed": changed})
 
 
 MEDIA_PROXY_HEADER = "X-Kodesh-Proxy"  # posé par deploy/nginx.conf

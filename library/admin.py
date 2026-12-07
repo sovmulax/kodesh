@@ -27,7 +27,8 @@ class ProductionTemplateAdmin(admin.ModelAdmin):
         ("Audio", {"fields": ("audio_profile", "target_lufs", "true_peak_db", "gap_policy")}),
         (
             "Visuel",
-            {"fields": ("visual_style", "background", "background_vertical", "logo", "logo_position", "intro", "outro")},
+            {"fields": ("visual_style", "background", "background_vertical", "logo", "logo_position",
+                        ("intro", "intro_audio"), ("outro", "outro_audio"))},
         ),
         ("Titre et description", {"fields": ("title_pattern", "description_footer", "fixed_tags")}),
         (

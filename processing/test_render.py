@@ -141,6 +141,48 @@ class RenderTests(TestCase):
             self.assertIn("bandeau de l'orateur omis", event.comment)
         self.assertEqual(list(Path(self.folder.name, "renders").glob("*.part.mp4")), [])
 
+    def test_passages_removed_in_the_montage_are_left_out(self):
+        from .tasks import render_video
+
+        self.add("partie-1.mp4", 3, make_rush)
+        self.add("partie-2.mov", 2, lambda p, s: make_rush(p, s, size="1280x720", frequency=600))
+        listening.assemble_video(self.video)
+        Video.objects.filter(pk=self.video.pk).update(status=Video.Status.RENDERING,
+                                                      cuts=[{"start": 1.5, "end": 2.5}, {"start": 3.2, "end": 3.7}])
+
+        render_video(self.video.pk)
+
+        self.video.refresh_from_db()
+        self.assertEqual(self.video.status, Video.Status.TO_APPROVE, self.video.error_message)
+        info = probe(self.video.output.path)
+        self.assertAlmostEqual(info.duration_seconds, 4.5, delta=0.12,
+                               msg="intro 1 s + (4 s gardés − 1,5 s retirés au milieu) + outro 1 s")
+
+    def test_the_template_audio_plays_over_the_silent_intro(self):
+        from library.models import ProductionTemplate
+
+        from .tasks import render_video
+
+        def loudness(path, start, end):
+            result = subprocess.run(
+                ["ffmpeg", "-v", "info", "-ss", str(start), "-to", str(end), "-i", str(path), "-af", "volumedetect",
+                 "-f", "null", "-"], capture_output=True, text=True, check=True)
+            return float(result.stderr.split("mean_volume:")[1].split("dB")[0])
+
+        jingle = self.asset(Asset.Kind.JINGLE, "jingle.wav", lambda p: make_wav(p, seconds=4, frequency=660))
+        ProductionTemplate.objects.filter(pk=self.template.pk).update(intro_audio=jingle)
+        self.add("partie-1.mp4", 5, make_rush)
+        listening.assemble_video(self.video)
+        Video.objects.filter(pk=self.video.pk).update(status=Video.Status.RENDERING)
+
+        render_video(self.video.pk)
+
+        self.video.refresh_from_db()
+        self.assertEqual(self.video.status, Video.Status.TO_APPROVE, self.video.error_message)
+        self.assertAlmostEqual(probe(self.video.output.path).duration_seconds, 6.0, delta=0.1,
+                               msg="le jingle de 4 s est coupé à la seconde de l'intro")
+        self.assertGreater(loudness(self.video.output.path, 0.1, 0.6), -40, "l'intro muette a le son du jingle")
+
     def test_audios_are_rendered_on_the_template_background_with_a_waveform(self):
         from library.models import ProductionTemplate
 

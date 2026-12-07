@@ -6,7 +6,7 @@
   <div class="page-head">
     <div>
       <h1>{% if mode == "rushes" %}Déposer des rushes{% else %}Déposer des audios{% endif %}</h1>
-      <p class="muted">{% if mode == "rushes" %}Les fichiers filmés d'un culte : Kodesh les transcrit, rédige la fiche YouTube, puis les met bout à bout avec l'intro, l'outro, le logo et le bandeau de l'orateur.{% else %}Tous les fichiers d'un culte, des deux téléphones, dans n'importe quel ordre : Kodesh les remet en ordre, les transcrit et prépare la vidéo sur le fond du modèle.{% endif %}</p>
+      <p class="muted">{% if mode == "rushes" %}Les fichiers filmés d'un culte : Kodesh les transcrit et rédige la fiche YouTube (ou vous la remplissez vous-même en mode manuel), puis les met bout à bout avec l'intro, l'outro, le logo et le bandeau de l'orateur.{% else %}Tous les fichiers d'un culte, des deux téléphones, dans n'importe quel ordre : Kodesh les remet en ordre, les transcrit et prépare la vidéo sur le fond du modèle.{% endif %}</p>
     </div>
   </div>
 
@@ -34,12 +34,12 @@
 
       {% if form.engine_choices %}
       <fieldset class="choices">
-        <legend>Transcription</legend>
+        <legend>{{ form.transcription_engine.label }}</legend>
         {{ form.transcription_engine.errors }}
-        {% for radio, help in form.engine_choices %}
+        {% for radio, label, help in form.engine_choices %}
         <label class="choice">
           {{ radio.tag }}
-          <span><strong>{{ radio.choice_label }}</strong><span class="small muted">{{ help }}</span></span>
+          <span><strong>{{ label }}</strong><span class="small muted">{{ help }}</span></span>
         </label>
         {% endfor %}
       </fieldset>

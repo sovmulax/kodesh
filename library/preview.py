@@ -86,9 +86,11 @@ def preview_context(template, video=None):
         "video": video,
         "sample": sample,
         "timeline": [
-            _asset(template.intro, "Intro", "Vidéo jouée avant le culte."),
+            {**_asset(template.intro, "Intro", "Vidéo jouée avant le culte."),
+             "music": _asset(template.intro_audio, "Audio de l'intro")},
             {"label": "Culte", "content": True, "seconds": _content_seconds(video)},
-            _asset(template.outro, "Outro", "Vidéo jouée après le culte."),
+            {**_asset(template.outro, "Outro", "Vidéo jouée après le culte."),
+             "music": _asset(template.outro_audio, "Audio de l'outro")},
         ],
         "visuals": [
             _asset(template.background, "Fond horizontal (16:9)"),

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% load kodesh %}
+{% block title %}Montage · {{ video }}{% endblock %}
+{% block main_class %}main-wide{% endblock %}
+{% block content %}
+<div class="page-head montage-head">
+  <div>
+    <p class="breadcrumb"><a href="{% url 'productions:dashboard' %}">Accueil</a> / <a href="{% url 'productions:video_detail' video.pk %}?etape=rendu">{{ video }}</a> / Montage</p>
+    <h1>Montage</h1>
+    <p class="meta">
+      <span>{% if kind == "rush" %}{% include "includes/icon.html" with name="film" %}Rushes{% else %}{% include "includes/icon.html" with name="mic" %}Audios sur le fond du modèle{% endif %}</span>
+      <span>Durée finale <strong data-final-duration>—</strong></span>
+      <span data-cut-count></span>
+    </p>
+  </div>
+  <div class="actions">
+    <span class="save-state small" data-save-state aria-live="polite"></span>
+    <a class="button ghost" href="{% url 'productions:video_detail' video.pk %}?etape=rendu">{% include "includes/icon.html" with name="arrow-left" %}Retour au rendu</a>
+    {% if can_edit %}<button type="button" data-save disabled>{% include "includes/icon.html" with name="check" %}Enregistrer le montage</button>{% endif %}
+  </div>
+</div>
+
+{% if not editor.clips %}
+<p class="empty">Aucun fichier n'est gardé dans cette vidéo : choisissez-les à l'étape <a href="{% url 'productions:video_detail' video.pk %}?etape=fichiers">Fichiers</a>.</p>
+{% else %}
+{% if kind == "mixed" %}<p class="callout callout-warn">Cette vidéo mêle des rushes et des audios : le rendu sera refusé tant que les audios restent cochés à l'étape « Fichiers ».</p>{% endif %}
+{% if not can_edit %}<p class="callout">Lecture seule : la vidéo n'est plus modifiable ({{ video.get_status_display|lower }}).</p>{% endif %}
+{% if preparing_filmstrips %}<p class="callout small">Les vignettes des rushes sont en préparation : rechargez la page dans un instant pour les voir dans la frise.</p>{% endif %}
+
+<div class="montage" data-montage data-csrf="{{ csrf_token }}">
+  <section class="monitor-wrap">
+    <div class="monitor" data-monitor>
+      <img class="monitor-bg" data-bg-image alt="" hidden>
+      <video class="monitor-bg" data-bg-video muted loop playsinline preload="auto" hidden></video>
+      <video class="monitor-video" data-video playsinline preload="auto"></video>
+      <audio data-audio preload="auto"></audio>
+      <audio data-music preload="auto"></audio>
+      <canvas class="monitor-wave" data-wave width="1152" height="324" hidden></canvas>
+      <img class="monitor-logo" data-logo alt="" hidden>
+      <div class="monitor-banner" data-banner hidden><strong></strong><span></span></div>
+      <div class="monitor-label" data-label></div>
+      <div class="monitor-removed" data-removed hidden>Passage retiré : il ne sera pas dans la vidéo</div>
+    </div>
+    <div class="transport">
+      <button type="button" class="secondary" data-action="start" title="Au début (Origine)" aria-label="Au début">⏮</button>
+      <button type="button" class="secondary" data-action="back" title="5 s en arrière (←, Maj+← : 30 s)" aria-label="5 secondes en arrière">−5 s</button>
+      <button type="button" class="transport-play" data-action="play" title="Lecture / pause (Espace)" aria-label="Lecture">▶</button>
+      <button type="button" class="secondary" data-action="forward" title="5 s en avant (→, Maj+→ : 30 s)" aria-label="5 secondes en avant">+5 s</button>
+      <button type="button" class="secondary" data-action="end" title="À la fin (Fin)" aria-label="À la fin">⏭</button>
+      <span class="timecode"><strong data-time>0:00</strong> / <span data-duration>0:00</span><small data-where></small></span>
+    </div>
+  </section>
+
+  <aside class="montage-panel">
+    {% if can_edit %}
+    <section class="card">
+      <h2 class="card-title-small">Outils</h2>
+      <div class="tool-grid">
+        <button type="button" class="secondary" data-action="trim-start" title="Le film commence à la tête de lecture (raccourci : [)">Début du film <kbd>[</kbd></button>
+        <button type="button" class="secondary" data-action="trim-end" title="Le film finit à la tête de lecture (raccourci : ])">Fin du film <kbd>]</kbd></button>
+        <button type="button" class="secondary" data-action="mark-in" title="Début de la sélection à la tête de lecture (raccourci : I)">Entrée <kbd>I</kbd></button>
+        <button type="button" class="secondary" data-action="mark-out" title="Fin de la sélection à la tête de lecture (raccourci : O)">Sortie <kbd>O</kbd></button>
+        <button type="button" class="tool-cut" data-action="cut" disabled title="Raccourci : X ou Suppr">✂ Retirer la sélection <kbd>X</kbd></button>
+        <button type="button" class="secondary" data-action="keep" disabled title="Garder seulement la sélection">Garder seulement la sélection</button>
+        <button type="button" class="secondary" data-action="undo" disabled title="Ctrl/Cmd + Z">↶ Annuler</button>
+        <button type="button" class="secondary" data-action="redo" disabled title="Ctrl/Cmd + Maj + Z">↷ Rétablir</button>
+      </div>
+      <p class="small muted">Glissez sur la frise pour sélectionner un passage, puis retirez-le. Tirez les poignées dorées pour régler le début et la fin, et les bords d'un passage retiré pour l'ajuster.</p>
+    </section>
+    {% endif %}
+    <section class="card">
+      <h2 class="card-title-small">Passages retirés</h2>
+      <ul class="cut-list" data-cut-list></ul>
+    </section>
+    <details class="card shortcuts">
+      <summary class="small">Raccourcis clavier</summary>
+      <dl class="small">
+        <dt><kbd>Espace</kbd></dt><dd>lecture / pause</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>5 s (avec Maj : 30 s ; avec Alt : 1 image)</dd>
+        <dt><kbd>I</kbd> <kbd>O</kbd></dt><dd>entrée / sortie de la sélection</dd>
+        <dt><kbd>X</kbd> <kbd>Suppr</kbd></dt><dd>retirer la sélection, ou rétablir le passage choisi</dd>
+        <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>le film commence / finit ici</dd>
+        <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>zoom (ou Ctrl + molette sur la frise)</dd>
+        <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>annuler</dd>
+      </dl>
+    </details>
+  </aside>
+
+  <section class="timeline-wrap">
+    <div class="timeline-bar">
+      <span class="small muted">Lecture : aperçu du résultat, les passages retirés sont sautés.</span>
+      <label class="zoom small">Zoom
+        <button type="button" class="secondary small" data-action="zoom-out" aria-label="Dézoomer">−</button>
+        <input type="range" min="0" max="1000" value="0" data-zoom aria-label="Zoom de la frise">
+        <button type="button" class="secondary small" data-action="zoom-in" aria-label="Zoomer">+</button>
+        <button type="button" class="secondary small" data-action="zoom-fit">Tout voir</button>
+      </label>
+    </div>
+    <div class="montage-timeline">
+      <div class="timeline-labels" aria-hidden="true"><span></span><span>{% include "includes/icon.html" with name="film" %}Image</span><span>{% include "includes/icon.html" with name="mic" %}Son</span></div>
+      <div class="timeline-scroll" data-scroll tabindex="0" aria-label="Frise de la vidéo : cliquez pour placer la lecture, glissez pour sélectionner">
+        <div class="timeline-spacer" data-spacer></div>
+        <canvas class="timeline-canvas" data-canvas></canvas>
+      </div>
+    </div>
+  </section>
+</div>
+{{ editor|json_script:"montage-data" }}
+<script src="{% asset 'js/montage.js' %}" defer></script>
+{% endif %}
+{% endblock %}

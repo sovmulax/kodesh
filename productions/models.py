@@ -31,6 +31,7 @@ class Batch(models.Model):
     class TranscriptionEngine(models.TextChoices):
         LOCAL = "local", "Sur le serveur"
         OPENROUTER = "openrouter", "Rapide, avec OpenRouter"
+        MANUAL = "manual", "Manuelle (sans transcription)"
 
     BUSY_STATUSES = {Status.UPLOADED, Status.ANALYZING, Status.TRANSCRIBING}
 
@@ -50,6 +51,11 @@ class Batch(models.Model):
         verbose_name = "dépôt"
         verbose_name_plural = "dépôts"
         ordering = ["-created_at"]
+
+    @property
+    def is_manual(self):
+        """Dépôt en mode manuel : ni transcription ni IA d'écoute, l'équipe remplit la fiche elle-même."""
+        return self.transcription_engine == self.TranscriptionEngine.MANUAL
 
     @property
     def engine_phrase(self):
@@ -140,6 +146,8 @@ class SourceFile(models.Model):
     waveform = models.JSONField("forme d'onde", default=list, blank=True)
     device = models.CharField("appareil", max_length=16, choices=Device.choices, default=Device.UNKNOWN)
     timeline_offset = models.FloatField("position sur la frise (s)", null=True, blank=True)
+    filmstrip = models.FileField("vignettes (rush)", upload_to="filmstrips/", blank=True, max_length=255)
+    filmstrip_frames = models.PositiveSmallIntegerField("nombre de vignettes", default=0)
     duplicate_of = models.ForeignKey(
         "self", verbose_name="doublon de", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -222,6 +230,10 @@ class Video(models.Model):
     # Coupe du début et de la fin (secondes sur la piste maîtresse)
     trim_start = models.FloatField("coupe au début (s)", default=0)
     trim_end = models.FloatField("coupe à la fin (s)", null=True, blank=True)
+    cuts = models.JSONField(
+        "passages retirés", default=list, blank=True,
+        help_text="Liste de {start, end} en secondes sur la piste, faite dans l'écran de montage.",
+    )
 
     # Produits par le pipeline
     master_audio = models.FileField("piste maîtresse", upload_to="masters/", blank=True, max_length=255)
@@ -266,6 +278,11 @@ class Video(models.Model):
     @property
     def is_editable(self):
         return self.status in self.EDITABLE_STATUSES
+
+    @property
+    def is_manual(self):
+        """Vidéo d'un dépôt en mode manuel : la fiche (et la transcription, si on veut) est saisie à la main."""
+        return self.batch.is_manual
 
     def pending_gaps(self):
         return self.gaps.filter(decision=Gap.Decision.PENDING)

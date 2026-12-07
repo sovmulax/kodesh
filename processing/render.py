@@ -9,7 +9,8 @@ avec une forme d'onde animée si le modèle le demande, comme dans son aperçu.
 
 Le son passe dans tous les cas par la chaîne de la piste maîtresse (`master.build` : mêmes
 raccords, même volume cible). L'image est mise au format 1920×1080 à 30 images/s (bandes
-noires si besoin). L'intro et l'outro gardent leur propre son.
+noires si besoin). L'intro et l'outro gardent leur propre son, sauf si le modèle leur associe un
+audio (jingle ou musique) : il le remplace, coupé à leur durée, mis au volume cible, avec un fondu.
 
 Le bandeau (nom et fonction de l'orateur) demande le filtre `drawtext` d'ffmpeg (freetype),
 présent dans l'image Docker. Sans lui, la vidéo est rendue sans bandeau, et on le signale.
@@ -18,7 +19,7 @@ import functools
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import master
@@ -28,6 +29,7 @@ LOGO_WIDTH, LOGO_MARGIN, LOGO_OPACITY = 240, 48, 0.85
 BANNER_START, BANNER_DURATION, BANNER_FADE = 5.0, 10.0, 0.4
 BANNER_MIN_LENGTH = 12.0  # en dessous, la vidéo est trop courte pour un bandeau
 EDGE_FADE = 0.3  # fondu du son aux coupes du début et de la fin
+CUT_FADE = 0.03  # fondu très court aux coupes du milieu (évite un clic)
 TIMEOUT = 8 * 3600
 FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",  # Debian (image Docker)
@@ -71,6 +73,7 @@ class Clip:
     path: str
     duration: float
     has_audio: bool
+    music_path: str | None = None  # audio choisi dans le modèle, à la place du son de la vidéo
 
 
 def clip_info(path):
@@ -102,10 +105,13 @@ class Plan:
     audio_path: str
     trim_start: float = 0.0
     trim_end: float | None = None
+    cuts: list = field(default_factory=list)  # passages retirés au milieu (écran de montage)
     intro: Clip | None = None
     outro: Clip | None = None
     logo_path: str | None = None
     logo_position: str = "top_right"
+    target_lufs: float = -14.0
+    true_peak_db: float = -1.0
     banner_name: str = ""
     banner_role: str = ""
     font_path: str | None = None
@@ -122,9 +128,15 @@ class Plan:
         return sum(s.duration_seconds or 0 for s in self.sources)
 
     @property
+    def ranges(self):
+        """Les plages gardées de la piste, après le début, la fin et les coupes."""
+        from productions.editing import kept_ranges
+
+        return kept_ranges(self.total, self.trim_start, self.trim_end, self.cuts)
+
+    @property
     def main_length(self):
-        end = self.total if self.trim_end is None else min(self.trim_end, self.total)
-        return end - self.trim_start
+        return sum(b - a for a, b in self.ranges)
 
     @property
     def length(self):
@@ -198,7 +210,7 @@ def command(plan, output_path):
 
     segments = []
     if plan.intro:
-        segments.append(_clip_segment(plan.intro, add(plan.intro.path), "intro", graph))
+        segments.append(_clip_segment(plan, plan.intro, add, "intro", graph))
 
     # Partie principale : l'image (rushes ou fond), coupée, avec le son de la chaîne audio.
     if plan.kind == RUSH:
@@ -206,10 +218,12 @@ def command(plan, output_path):
     else:
         _background_picture(plan, add, graph)
     audio = add(plan.audio_path)
-    start, length = plan.trim_start, plan.main_length
-    graph.append(f"[{audio}:a]atrim=start={start:.3f}:duration={length:.3f},asetpts=PTS-STARTPTS,"
-                 f"{_audio_format()},afade=t=in:d={EDGE_FADE},"
-                 f"afade=t=out:st={max(0.0, length - EDGE_FADE):.3f}:d={EDGE_FADE}[main_a]")
+    length = plan.main_length
+    edges = (f"afade=t=in:d={EDGE_FADE},"
+             f"afade=t=out:st={max(0.0, length - EDGE_FADE):.3f}:d={EDGE_FADE}[main_a]")
+    graph.append(f"[{audio}:a]{_audio_format()}[full_a]")
+    graph.append(_keep_ranges("full_a", "kept_a", plan.ranges, audio=True))
+    graph.append(f"[kept_a]{edges}")
     current = "main0"
     if plan.waveform:
         graph[-1] = graph[-1].replace("[main_a]", "[main_a0]")
@@ -232,7 +246,7 @@ def command(plan, output_path):
     segments.append((f"[{current}]", "[main_a]"))
 
     if plan.outro:
-        segments.append(_clip_segment(plan.outro, add(plan.outro.path), "outro", graph))
+        segments.append(_clip_segment(plan, plan.outro, add, "outro", graph))
 
     pairs = "".join(v + a for v, a in segments)
     graph.append(f"{pairs}concat=n={len(segments)}:v=1:a=1[outv][outa]")
@@ -255,8 +269,7 @@ def _rush_picture(plan, add, graph):
                      f"setpts=PTS-STARTPTS[r{i}]")
         labels.append(f"[r{i}]")
     graph.append(f"{''.join(labels)}concat=n={len(labels)}:v=1:a=0[rushes]")
-    graph.append(f"[rushes]trim=start={plan.trim_start:.3f}:duration={plan.main_length:.3f},"
-                 "setpts=PTS-STARTPTS[main0]")
+    graph.append(_keep_ranges("rushes", "main0", plan.ranges, audio=False))
 
 
 def _background_picture(plan, add, graph):
@@ -277,9 +290,41 @@ def _background_picture(plan, add, graph):
                      f"loop=loop=-1:size=1:start=0,fps={FPS},{length}[main0]")
 
 
-def _clip_segment(clip, k, name, graph):
+def _keep_ranges(label_in, label_out, ranges, *, audio):
+    """Ne garde que les plages voulues d'un flux, mises bout à bout (un fondu très court à chaque coupe)."""
+    trim, setpts = ("atrim", "asetpts") if audio else ("trim", "setpts")
+    if len(ranges) == 1:
+        (start, end), = ranges
+        return f"[{label_in}]{trim}=start={start:.3f}:end={end:.3f},{setpts}=PTS-STARTPTS[{label_out}]"
+    n = len(ranges)
+    parts = [f"[{label_in}]{'asplit' if audio else 'split'}={n}{''.join(f'[{label_out}_s{i}]' for i in range(n))}"]
+    for i, (start, end) in enumerate(ranges):
+        fade = (f",afade=t=in:d={CUT_FADE},afade=t=out:st={max(0.0, end - start - CUT_FADE):.3f}:d={CUT_FADE}"
+                if audio else "")
+        parts.append(f"[{label_out}_s{i}]{trim}=start={start:.3f}:end={end:.3f},{setpts}=PTS-STARTPTS{fade}"
+                     f"[{label_out}_k{i}]")
+    joined = "".join(f"[{label_out}_k{i}]" for i in range(n))
+    parts.append(f"{joined}concat=n={n}:v={0 if audio else 1}:a={1 if audio else 0}[{label_out}]")
+    return ";".join(parts)
+
+
+MUSIC_FADE = 1.0  # fondu de fin de l'audio d'une intro ou d'une outro
+
+
+def _clip_segment(plan, clip, add, name, graph):
+    """Image et son d'une intro ou d'une outro : [name_v] et [name_a], exactement à sa durée."""
+    k = add(clip.path)
     graph.append(_fit(f"{k}:v", f"{name}_v"))
-    if clip.has_audio:
+    if clip.music_path:
+        # On ne lit de l'audio que ce qui servira (une musique peut durer plusieurs minutes).
+        music = add(clip.music_path, "-t", f"{clip.duration + 1:.3f}")
+        fade = min(MUSIC_FADE, clip.duration / 4)
+        graph.append(
+            f"[{music}:a]{_audio_format()},loudnorm=I={plan.target_lufs}:TP={plan.true_peak_db}:LRA=11,"
+            f"{_audio_format()},apad,atrim=duration={clip.duration:.3f},"
+            f"afade=t=out:st={clip.duration - fade:.3f}:d={fade:.3f}[{name}_a]"
+        )
+    elif clip.has_audio:
         graph.append(f"[{k}:a]{_audio_format()},apad,atrim=duration={clip.duration:.3f}[{name}_a]")
     else:
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={clip.duration:.3f},{_audio_format()}[{name}_a]")
@@ -305,6 +350,17 @@ class RenderResult:
     notes: tuple
 
 
+def _music_path(asset):
+    """Chemin de l'audio d'une intro ou d'une outro, après avoir vérifié qu'il se lit."""
+    from .probe import ProbeError, probe
+
+    try:
+        probe(asset.file.path)
+    except ProbeError as exc:
+        raise RenderError(f"Audio « {asset.name} » du modèle : {exc}") from exc
+    return asset.file.path
+
+
 def _picture(plan):
     if plan.kind == RUSH:
         return "à partir des rushes"
@@ -325,8 +381,9 @@ def plan_for(video, sources, workdir):
                           "vidéo ») ou déplacez-les dans une autre vidéo.")
     template = video.template
     plan = Plan(sources=list(sources), audio_path=str(workdir / "son.flac"), workdir=workdir, kind=kind,
-                trim_start=max(0.0, video.trim_start or 0.0), trim_end=video.trim_end,
-                logo_position=template.logo_position)
+                trim_start=max(0.0, video.trim_start or 0.0), trim_end=video.trim_end, cuts=list(video.cuts or []),
+                logo_position=template.logo_position, target_lufs=template.target_lufs,
+                true_peak_db=template.true_peak_db)
     if plan.trim_start >= plan.total:
         raise RenderError("La coupe du début dépasse la durée de la vidéo.")
     if plan.main_length <= 1:
@@ -334,7 +391,11 @@ def plan_for(video, sources, workdir):
     for slot in ("intro", "outro"):
         asset = getattr(template, slot)
         if asset and asset.file:
-            setattr(plan, slot, clip_info(asset.file.path))
+            clip = clip_info(asset.file.path)
+            music = getattr(template, f"{slot}_audio")
+            if music and music.file:
+                clip = replace(clip, music_path=_music_path(music))
+            setattr(plan, slot, clip)
     if template.logo and template.logo.file:
         plan.logo_path = template.logo.file.path
     if kind == AUDIO:

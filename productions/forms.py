@@ -44,6 +44,9 @@ class BatchUploadForm(forms.Form):
         Batch.TranscriptionEngine.OPENROUTER: "Quelques minutes. Payant, coût suivi dans l'administration. "
                                               "L'audio, découpé en courts passages, est envoyé à un service de "
                                               "transcription qui ne le conserve pas.",
+        Batch.TranscriptionEngine.MANUAL: "Rien n'est écouté : tous les rushes forment une seule vidéo, prête "
+                                          "aussitôt. Vous renseignez vous-même l'orateur, le thème, le titre et la "
+                                          "description (et la transcription, si vous l'avez).",
     }
 
     AUDIO, RUSHES = "audio", "rushes"
@@ -62,8 +65,19 @@ class BatchUploadForm(forms.Form):
         files = self.fields["files"]
         files.label, files.help_text = label, help_text
         files.widget.attrs["accept"] = ",".join(sorted(self.extensions))
-        if not (fast_transcription and settings.TRANSCRIPTION_ENABLED):
+        engines = []
+        if settings.TRANSCRIPTION_ENABLED:
+            engines.append(Batch.TranscriptionEngine.LOCAL)
+            if fast_transcription:
+                engines.append(Batch.TranscriptionEngine.OPENROUTER)
+        if mode == self.RUSHES:
+            engines.append(Batch.TranscriptionEngine.MANUAL)
+        if len(engines) < 2:
             del self.fields["transcription_engine"]
+        else:
+            field = self.fields["transcription_engine"]
+            field.choices = [(engine.value, engine.label) for engine in engines]
+            field.label = "Fiche YouTube" if mode == self.RUSHES else "Transcription"
 
     @property
     def engine_choices(self):
@@ -71,11 +85,24 @@ class BatchUploadForm(forms.Form):
         field = self["transcription_engine"] if "transcription_engine" in self.fields else None
         if field is None:
             return []
-        return [(radio, self.ENGINE_HELP[radio.data["value"]]) for radio in field]
+        labels = self.engine_choice_labels
+        return [(radio, labels.get(radio.data["value"], radio.choice_label), self.ENGINE_HELP[radio.data["value"]])
+                for radio in field]
 
     @property
     def chosen_engine(self):
         return self.cleaned_data.get("transcription_engine") or Batch.TranscriptionEngine.LOCAL
+
+    @property
+    def engine_choice_labels(self):
+        """Libellés des choix, plus parlants pour les rushes (automatique ou manuel)."""
+        if self.mode != self.RUSHES:
+            return {}
+        return {
+            Batch.TranscriptionEngine.LOCAL: "Automatique, sur le serveur",
+            Batch.TranscriptionEngine.OPENROUTER: "Automatique et rapide, avec OpenRouter",
+            Batch.TranscriptionEngine.MANUAL: "Manuel : je remplis la fiche moi-même",
+        }
 
     def clean_files(self):
         files = self.cleaned_data["files"]
@@ -102,9 +129,22 @@ class VideoInfoForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["speaker"].queryset = Speaker.objects.filter(is_active=True)
+        if self.instance.pk and self.instance.is_manual:
+            self.fields["transcript"] = forms.CharField(
+                label="Transcription (facultatif)", required=False, initial=self.instance.transcript,
+                widget=forms.Textarea(attrs={"rows": 6}),
+                help_text="Mode manuel : collez ou tapez ce qui est dit. L'IA pourra alors rédiger le titre, "
+                          "la description et les tags à partir de ce texte.",
+            )
         if not self.instance.is_editable:
             for field in self.fields.values():
                 field.disabled = True
+
+
+    def save(self, commit=True):
+        if "transcript" in self.fields and "transcript" in self.changed_data:
+            self.instance.transcript = self.cleaned_data["transcript"].strip()
+        return super().save(commit=commit)
 
 
 class VideoTrimForm(forms.ModelForm):
