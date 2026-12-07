@@ -80,8 +80,9 @@ class WorkflowTests(TestCase):
         self.assertEqual(workflow.render_finished(self.video).status, S.TO_APPROVE)
         self.set_status(S.RENDERING)
         video = workflow.render_failed(self.video, "ffmpeg a échoué")
-        self.assertEqual(video.status, S.ERROR)
+        self.assertEqual(video.status, S.TO_VALIDATE, "on corrige puis on relance, sans rester bloqué")
         self.assertEqual(video.error_message, "ffmpeg a échoué")
+        self.assertEqual(video.events.first().task, "render")
 
     def test_publish_only_after_approval(self):
         with self.assertRaises(workflow.WorkflowError):

@@ -42,6 +42,9 @@ def read_free_hints(source):
     source.channels = info.channels
     source.bit_rate = info.bit_rate
     source.tag_creation_time = info.creation_time
+    source.has_video = info.has_video
+    source.width = info.width
+    source.height = info.height
 
     source.sha256 = sha256_of(source.file)
     source.waveform = waveform_of(source)
@@ -84,6 +87,8 @@ def analyze_batch(batch_id):
 
 def _describe(source):
     parts = [journal.format_seconds(source.duration_seconds)]
+    if source.has_video:
+        parts.append(f"rush vidéo {source.width or '?'}×{source.height or '?'}")
     if source.codec:
         parts.append(f"{source.codec}{f' {source.sample_rate} Hz' if source.sample_rate else ''}")
     if source.name_recorded_at:
@@ -178,3 +183,46 @@ def build_master_audio(video_id, user_id=None):
         comment=f"{len(sources)} fichier(s), {journal.format_seconds(result.duration_seconds)}"
                 f"{measured}, ramené à {result.target_lufs:g} LUFS.",
     )
+
+
+@shared_task
+def render_video(video_id):
+    """Rend la vidéo (file « render ») ; elle passe ensuite « à approuver »."""
+    import tempfile
+    from pathlib import Path
+
+    from ai import listening
+
+    from . import render
+
+    video = Video.objects.select_related("template__logo", "template__intro", "template__outro", "speaker").get(
+        pk=video_id)
+    if video.status != Video.Status.RENDERING:
+        logger.warning("Rendu de la vidéo %s ignoré : statut « %s ».", video.pk, video.status)
+        return
+    sources = listening.kept_sources(video)
+    name = f"renders/video-{video.pk}-{timezone.now():%Y%m%d-%H%M%S}.mp4"
+    target = Path(settings.MEDIA_ROOT) / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(".part.mp4")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            result = render.render(video, sources, partial, workdir=folder)
+        partial.replace(target)
+    except Exception as exc:  # toute erreur ramène la vidéo « à valider », avec un bouton Relancer
+        partial.unlink(missing_ok=True)
+        if isinstance(exc, render.RenderError):
+            message = str(exc)
+            logger.warning("Rendu impossible pour la vidéo %s : %s", video.pk, message)
+        else:
+            message = f"Erreur inattendue pendant le rendu : {exc}"
+            logger.exception("Échec du rendu de la vidéo %s", video.pk)
+        workflow.render_failed(video, message[:1000])
+        return
+    old = video.output.name if video.output else ""
+    Video.objects.filter(pk=video.pk).update(output=name)
+    if old and old != name:
+        video.output.storage.delete(old)
+    notes = "".join(f" Attention : {note}." for note in result.notes)
+    workflow.render_finished(video, comment=f"Vidéo de {journal.format_seconds(result.duration_seconds)}, "
+                                            f"1080p, {result.picture}.{notes}")

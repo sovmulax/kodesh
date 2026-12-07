@@ -39,12 +39,12 @@ def _require_perm(user, perm):
         raise PermissionDenied("Vous n'avez pas le droit de faire cette action.")
 
 
-def _transition(video, new_status, *, user, action, comment="", **fields):
+def _transition(video, new_status, *, user, action, comment="", task="", **fields):
     video.status = new_status
     for name, value in fields.items():
         setattr(video, name, value)
     video.save(update_fields=["status", "updated_at", *fields])
-    VideoEvent.objects.create(video=video, user=user, action=action, comment=comment)
+    VideoEvent.objects.create(video=video, user=user, action=action, comment=comment, task=task)
     return video
 
 
@@ -93,22 +93,26 @@ def start_render(video, *, user):
     pending = video.pending_gaps().count()
     if pending:
         raise WorkflowError(f"Il reste {pending} trou(s) à décider avant le rendu.")
-    return _transition(video, Status.RENDERING, user=user, action=Action.RENDER_STARTED)
+    return _transition(video, Status.RENDERING, user=user, action=Action.RENDER_STARTED,
+                       task=VideoEvent.Task.RENDER)
 
 
 @transaction.atomic
-def render_finished(video):
+def render_finished(video, comment=""):
     video = _lock(video)
     _require_status(video, Status.RENDERING)
-    return _transition(video, Status.TO_APPROVE, user=None, action=Action.RENDER_FINISHED, error_message="")
+    return _transition(video, Status.TO_APPROVE, user=None, action=Action.RENDER_FINISHED, comment=comment,
+                       task=VideoEvent.Task.RENDER, error_message="")
 
 
 @transaction.atomic
 def render_failed(video, message):
+    """Le rendu a échoué : la vidéo revient « à valider », pour corriger puis relancer."""
     video = _lock(video)
     _require_status(video, Status.RENDERING)
     return _transition(
-        video, Status.ERROR, user=None, action=Action.RENDER_FAILED, comment=message, error_message=message
+        video, Status.TO_VALIDATE, user=None, action=Action.RENDER_FAILED, comment=message,
+        task=VideoEvent.Task.RENDER, error_message=message,
     )
 
 

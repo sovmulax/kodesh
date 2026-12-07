@@ -389,16 +389,16 @@ Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Dès que
 - [ ] Cartes « trou » : écouter, puis combler ou couper
 - [ ] Piste maîtresse : meilleure source par passage
 - [ ] Frise de contrôle, « écouter le raccord »
-- [ ] Coupe du début et de la fin
+- [x] Coupe du début et de la fin
 - [ ] Traitement audio parole/musique, −14 LUFS
-- [ ] Image fixe et forme d'onde
+- [x] Image fixe et forme d'onde
 - [ ] Titre et description par gabarits (modifiables)
-- [ ] Export MP4 et fiche à copier
+- [x] Export MP4 et fiche à copier
 
 ### V1 : IA et rushes
 - [ ] Transcription locale en français (modèle léger)
 - [ ] Titres, descriptions et tags rédigés par l'IA via OpenRouter (modèle et prompts réglables dans l'admin)
-- [ ] Rushes 1080p : assemblage, intro, outro, logo, bandeaux
+- [x] Rushes 1080p : assemblage, intro, outro, logo, bandeaux
 
 ### V2 : Shorts
 - [ ] Extraits proposés par l'IA, validés par l'équipe
@@ -436,3 +436,5 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
   - **Alignement à la main** : au moment de préparer la vidéo, l'équipe voit la liste des audios avec leur forme d'onde et les range par glisser-déposer ; elle décoche ceux à laisser de côté. Pas d'alignement automatique des deux téléphones.
   - **Détection parole/musique abandonnée**, et avec elle le choix automatique de la meilleure source par passage : c'est l'équipe qui choisit les fichiers gardés.
   - **Piste maîtresse** : les fichiers gardés, mis bout à bout dans l'ordre choisi, normalisés au volume cible du modèle.
+- **07/12/2026, session 9** : **rushes vidéo** (fin de la V1). Un dépôt peut contenir des fichiers filmés ; une vidéo faite de rushes se rend en 1080p : intro, rushes bout à bout coupés au début et à la fin, logo en filigrane, bandeau nom et fonction de l'orateur, outro, son passé par la chaîne de la piste maîtresse. Un rendu qui échoue ramène la vidéo « à valider » au lieu de la bloquer en erreur.
+- **07/12/2026, session 10** : **rendu des vidéos issues d'audios** : la piste maîtresse sur le fond du modèle (image fixe ou vidéo en boucle), avec la forme d'onde si le modèle la demande, et le même habillage que les rushes (intro, outro, logo, bandeau). Toutes les vidéos peuvent désormais aller jusqu'à la publication.

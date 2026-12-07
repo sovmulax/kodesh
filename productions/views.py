@@ -1,4 +1,5 @@
 import mimetypes
+import re
 from pathlib import Path
 from urllib.parse import quote
 
@@ -7,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied, SuspiciousFileOperation
 from django.db import transaction
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -19,7 +20,8 @@ from ai import services as ai_services
 from ai import tasks as ai_tasks
 from ai.models import AITask
 from library.preview import preview_context
-from processing.tasks import analyze_batch, build_master_audio
+from processing import render as rendering
+from processing.tasks import analyze_batch, build_master_audio, render_video
 
 from . import journal, workflow
 from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm
@@ -168,6 +170,7 @@ def _video_context(request, video, **extra):
         "ai_simulated": settings.OPENROUTER_SIMULATION,
         "retryable_events": _retryable_events(video),
         "order": _order_rows(video),
+        "render_kind": rendering.kind_of(listening.kept_sources(video)),
     }
     context.update(extra)
     return context
@@ -241,6 +244,8 @@ def video_action(request, pk, action):
         elif action == "resubmit":
             workflow.resubmit(video, user=request.user)
             messages.success(request, "Vidéo renvoyée en approbation.")
+        elif action == "render":
+            return _start_render(request, video)
         elif action == "publish":
             form = PublishForm(request.POST)
             url = form.cleaned_data["youtube_url"] if form.is_valid() else ""
@@ -263,6 +268,8 @@ def video_ai(request, pk, kind):
         return _retry_transcription(request, video)
     if kind == VideoEvent.Task.MASTER:
         return _build_master(request, video)
+    if kind == VideoEvent.Task.RENDER:
+        return _start_render(request, video)
     task = {"metadata": ai_tasks.generate_metadata, "shorts": ai_tasks.propose_shorts}.get(kind)
     if task is None:
         raise Http404
@@ -289,6 +296,35 @@ def _retry_transcription(request, video):
         ai_tasks.retry_transcription(batch)
         messages.info(request, "Transcription relancée pour les fichiers en échec. Suivez l'avancement dans le journal du dépôt.")
         return redirect("productions:batch_detail", pk=batch.pk)
+    return redirect("productions:video_detail", pk=video.pk)
+
+
+RENDER_REFUSALS = {
+    rendering.EMPTY: "Aucun fichier n'est gardé dans la vidéo.",
+    rendering.MIXED: "Cette vidéo mêle des rushes et des audios : décochez les audios (case « dans la vidéo ») "
+                  "ou déplacez-les dans une autre vidéo, puis relancez.",
+}
+
+
+def _start_render(request, video):
+    """Lance le rendu de la vidéo (rushes, ou audios sur le fond du modèle)."""
+    if not request.user.has_perm(workflow.EDIT_PERMISSION):
+        raise PermissionDenied
+    if journal.is_working(video.batch):
+        messages.error(request, "Le dépôt est encore en cours d'analyse : attendez la fin.")
+        return redirect("productions:video_detail", pk=video.pk)
+    kind = rendering.kind_of(listening.kept_sources(video))
+    if kind in RENDER_REFUSALS:
+        messages.error(request, RENDER_REFUSALS[kind])
+        return redirect("productions:video_detail", pk=video.pk)
+    try:
+        workflow.start_render(video, user=request.user)
+    except workflow.WorkflowError as exc:
+        messages.error(request, str(exc))
+        return redirect("productions:video_detail", pk=video.pk)
+    transaction.on_commit(lambda: render_video.delay(video.pk))
+    messages.info(request, "Rendu lancé. Il dure à peu près la durée de la vidéo, parfois plus. Une fois fini, "
+                           "la vidéo passe « À approuver » ; en cas d'échec, l'historique l'indique.")
     return redirect("productions:video_detail", pk=video.pk)
 
 
@@ -347,7 +383,8 @@ def _order_rows(video):
 
 def _retryable_events(video):
     """Pour chaque tâche automatique, son dernier événement s'il s'agit d'un échec."""
-    failures = {VideoEvent.Action.AI_FAILED, VideoEvent.Action.TRANSCRIPTION_FAILED}
+    failures = {VideoEvent.Action.AI_FAILED, VideoEvent.Action.TRANSCRIPTION_FAILED,
+                VideoEvent.Action.MASTER_FAILED, VideoEvent.Action.RENDER_FAILED}
     latest = {}
     for event in video.events.exclude(task="").only("pk", "task", "action"):  # du plus récent au plus ancien
         latest.setdefault(event.task, event)
@@ -372,18 +409,64 @@ def short_update(request, pk):
     return redirect("productions:video_detail", pk=short.video_id)
 
 
+MEDIA_PROXY_HEADER = "X-Kodesh-Proxy"  # posé par deploy/nginx.conf
+RANGE_PATTERN = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
 @login_required
 def protected_media(request, path):
-    """Les fichiers déposés ne sont jamais publics : il faut être connecté pour les télécharger."""
+    """Les fichiers déposés ne sont jamais publics : il faut être connecté pour les télécharger.
+
+    Derrière nginx, Django ne fait que vérifier la connexion et nginx envoie le fichier
+    (X-Accel-Redirect). Sans nginx (runserver), Django l'envoie lui-même, par plages :
+    les lecteurs audio et vidéo en ont besoin pour avancer dans le fichier, et Safari
+    refuse de lire sans elles.
+    """
     try:
         full_path = Path(safe_join(settings.MEDIA_ROOT, path))
     except SuspiciousFileOperation as exc:  # chemin hors de MEDIA_ROOT
         raise Http404 from exc
     if not full_path.is_file():
         raise Http404
-    if settings.MEDIA_USE_X_ACCEL:
+    content_type = mimetypes.guess_type(full_path.name)[0] or "application/octet-stream"
+    if settings.MEDIA_USE_X_ACCEL and request.headers.get(MEDIA_PROXY_HEADER):
         response = HttpResponse()
-        response["Content-Type"] = mimetypes.guess_type(full_path.name)[0] or "application/octet-stream"
+        response["Content-Type"] = content_type
         response["X-Accel-Redirect"] = settings.MEDIA_X_ACCEL_PREFIX + quote(path)
         return response
-    return FileResponse(full_path.open("rb"))
+    return _file_response(request, full_path, content_type)
+
+
+def _file_response(request, full_path, content_type):
+    size = full_path.stat().st_size
+    match = RANGE_PATTERN.match(request.headers.get("Range", "").strip())
+    if not match or match.groups() == ("", ""):
+        response = FileResponse(full_path.open("rb"), content_type=content_type)
+        response["Accept-Ranges"] = "bytes"
+        return response
+    first, last = match.groups()
+    if first:
+        start, end = int(first), min(int(last), size - 1) if last else size - 1
+    else:  # « bytes=-500 » : les 500 derniers octets
+        start, end = max(size - int(last), 0), size - 1
+    if start >= size or start > end:
+        response = HttpResponse(status=416)
+        response["Content-Range"] = f"bytes */{size}"
+        return response
+    handle = full_path.open("rb")
+    handle.seek(start)
+    response = StreamingHttpResponse(_read_range(handle, end - start + 1), status=206, content_type=content_type)
+    response["Content-Range"] = f"bytes {start}-{end}/{size}"
+    response["Content-Length"] = str(end - start + 1)
+    response["Accept-Ranges"] = "bytes"
+    return response
+
+
+def _read_range(handle, remaining, chunk=1024 * 1024):
+    with handle:
+        while remaining > 0:
+            data = handle.read(min(chunk, remaining))
+            if not data:
+                return
+            remaining -= len(data)
+            yield data

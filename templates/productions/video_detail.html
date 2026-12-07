@@ -63,10 +63,16 @@
   <span class="badge badge-{{ video.status }} large">{{ video.get_status_display }}</span>
 </div>
 
-{% if video.status == "error" and video.error_message %}<p class="error">{{ video.error_message }}</p>{% endif %}
+{% if video.error_message and video.status != "rendering" %}<p class="error">{% if video.status != "error" %}Le dernier rendu a échoué : {% endif %}{{ video.error_message }}</p>{% endif %}
 
 <div class="grid">
   <div class="stack">
+    {% if video.output and video.status != "rendering" %}
+    <section class="card">
+      <h2>Vidéo rendue</h2>
+      <video src="{{ video.output.url }}" controls preload="metadata" class="rendered"></video>
+    </section>
+    {% endif %}
     <section class="card">
       <h2>De quoi parle cette vidéo</h2>
       {% with hints=video.hints %}
@@ -104,7 +110,7 @@
               {% if can_edit %}<span class="order-handle" aria-hidden="true" title="Glisser pour déplacer">⋮⋮</span>{% endif %}
               <span class="order-rank">{{ forloop.counter }}</span>
               <strong class="order-name">{{ source.original_name }}</strong>
-              <span class="small muted">{{ source.duration_seconds|duration }}{% if source.name_recorded_at %} · {{ source.name_recorded_at|date:"j/m/Y H:i" }}{% elif source.tag_creation_time %} · {{ source.tag_creation_time|date:"j/m/Y H:i" }}{% elif source.name_received_on %} · reçu le {{ source.name_received_on|date:"j/m/Y" }}{% endif %}</span>
+              <span class="small muted">{{ source.duration_seconds|duration }}{% if source.name_recorded_at %} · {{ source.name_recorded_at|date:"j/m/Y H:i" }}{% elif source.tag_creation_time %} · {{ source.tag_creation_time|date:"j/m/Y H:i" }}{% elif source.name_received_on %} · reçu le {{ source.name_received_on|date:"j/m/Y" }}{% endif %}{% if source.has_video %} · <span class="badge">rush {{ source.width }}×{{ source.height }}</span>{% endif %}</span>
               <label class="check small order-keep"><input type="checkbox" name="included" value="{{ source.pk }}"{% if row.kept %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> dans la vidéo</label>
               {% if can_edit %}
               <span class="order-move">
@@ -187,7 +193,22 @@
       <h2>Actions</h2>
       {% if video.status == "to_validate" or video.status == "sent_back" %}
         {% partial pending %}
-        <button disabled title="Disponible après l'étape 0">Lancer le rendu (bientôt)</button>
+        {% if render_kind == "rush" or render_kind == "audio" %}
+          {% if can_edit %}
+          <form method="post" action="{% url 'productions:video_action' video.pk 'render' %}">
+            {% csrf_token %}<button type="submit"{% if pending_gaps %} disabled{% endif %}>{% if video.output %}Relancer le rendu{% else %}Lancer le rendu{% endif %}</button>
+          </form>
+          <p class="small muted">MP4 1080p : intro, {% if render_kind == "rush" %}rushes bout à bout{% else %}piste maîtresse sur le fond du modèle ({{ video.template.get_visual_style_display|lower }}){% endif %}, logo, bandeau de l'orateur, outro. Les coupes du début et de la fin sont appliquées. Voir l'<a href="{% url 'productions:video_preview' video.pk %}">aperçu</a>.</p>
+          {% endif %}
+        {% elif render_kind == "mixed" %}
+          <button disabled>Lancer le rendu</button>
+          <p class="small muted">Cette vidéo mêle des rushes et des audios : décochez les audios dans « Ordre des audios ».</p>
+        {% else %}
+          <button disabled>Lancer le rendu</button>
+          <p class="small muted">Aucun fichier n'est gardé dans la vidéo.</p>
+        {% endif %}
+      {% elif video.status == "rendering" %}
+        <p class="small">Rendu en cours. Rechargez la page plus tard : la vidéo passera « À approuver ».</p>
       {% endif %}
       {% if can_resubmit %}
       <form method="post" action="{% url 'productions:video_action' video.pk 'resubmit' %}">

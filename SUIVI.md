@@ -9,8 +9,8 @@ Légende : ✅ fait · 🟡 en partie · ⬜ à faire · ❌ abandonné
 
 - **Le circuit humain est prêt** : dépôt, écoute, regroupement en vidéos, fiche YouTube rédigée par l'IA, Shorts proposés, approbation, publication. Tout est testé de bout en bout.
 - **L'étape 0 est lancée** : l'ordre des audios se règle à la main (formes d'onde, glisser-déposer) et la piste maîtresse est construite au bon volume. La détection parole/musique est abandonnée.
-- **Ce qui manque encore pour fabriquer la vidéo** : la détection des trous et le rendu MP4.
-- Conséquence visible aujourd'hui : une vidéo reste « À valider », car le bouton « Lancer le rendu » n'existe pas encore.
+- **Toutes les vidéos se rendent en MP4 1080p**, qu'elles viennent d'audios (fond du modèle, forme d'onde) ou de rushes, et peuvent aller jusqu'à « À approuver » puis être publiées.
+- **Ce qui manque encore** : la détection des trous, et le rendu des Shorts.
 
 ## Étape 0 : preuve de concept sur de vrais fichiers
 
@@ -35,11 +35,11 @@ Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait 
 | 🟡 | Cartes « trou » : écouter, puis combler ou couper | Cartes et décisions faites ; détection des trous et écoute du passage à faire |
 | 🟡 | Piste maîtresse : meilleure source par passage | Piste construite d'un clic depuis la page de la vidéo ; le choix des sources est fait par l'équipe (pas de choix automatique par passage) |
 | 🟡 | Frise de contrôle, « écouter le raccord » | L'écran d'ordre sert de frise (formes d'onde, écoute de chaque fichier, puis de la piste maîtresse) ; pas encore d'écoute ciblée d'un raccord |
-| 🟡 | Coupe du début et de la fin | Saisie dans la fiche de la vidéo ; appliquée au rendu, qui reste à faire |
+| ✅ | Coupe du début et de la fin | Saisie dans la fiche de la vidéo, appliquée au rendu (audios et rushes) |
 | 🟡 | Traitement audio parole/musique, −14 LUFS | Normalisation au volume cible du modèle faite (piste maîtresse) ; pas de traitement distinct parole/musique (abandonné) |
-| 🟡 | Image fixe et forme d'onde | Choix dans le modèle et aperçu visuel ; rendu à faire |
+| ✅ | Image fixe et forme d'onde | Rendu comme dans l'aperçu du modèle : fond (image fixe, ou vidéo jouée en boucle, ou fond uni s'il n'y en a pas), logo, forme d'onde blanche au centre si le style est « forme d'onde animée ». Vérifié sur un vrai enregistrement. Une image fixe se rend environ 13 fois plus vite que la durée de la vidéo, la forme d'onde 6 fois (mesuré sur ce Mac) |
 | ✅ | Titre et description par gabarits (modifiables) | Gabarit de titre `{titre} \| {orateur} \| Culte du {date}`, pied de description, tags fixes |
-| 🟡 | Export MP4 et fiche à copier | Aide-mémoire YouTube Studio (playlist, visibilité) et téléchargement de la vidéo approuvée ; le rendu MP4 lui-même est à faire |
+| ✅ | Export MP4 et fiche à copier | Bouton « Lancer le rendu » : MP4 H.264/AAC 1080p (intro, partie principale, outro), lu sur la page, puis « À approuver » ; aide-mémoire YouTube Studio et téléchargement de la vidéo approuvée |
 
 ## V1 : IA et rushes
 
@@ -47,7 +47,7 @@ Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait 
 |---|---|---|
 | ✅ | Transcription en français | Locale (faster-whisper) ou rapide par OpenRouter, au choix à chaque dépôt ; thème annoncé, références bibliques, mots-clés et orateur retrouvés automatiquement |
 | ✅ | Titres, descriptions et tags par l'IA via OpenRouter | Modèles et consignes réglables dans l'admin, modèles de secours, suivi de la consommation, IA simulée pour le développement. **Nouveau** : relance d'une tâche en échec depuis l'historique |
-| ⬜ | Rushes 1080p : assemblage, intro, outro, logo, bandeaux | Pas commencé |
+| ✅ | Rushes 1080p : assemblage, intro, outro, logo, bandeaux | Dépôt de MP4, MOV, MKV… reconnus comme rushes (une pochette d'audio ne compte pas). Bouton « Lancer le rendu » : intro du modèle → rushes bout à bout dans l'ordre choisi, coupés au début et à la fin, en 1920×1080 à 30 images/s (bandes noires si besoin), logo en filigrane, bandeau nom et fonction de l'orateur de 5 à 15 s → outro. Son : même chaîne que la piste maîtresse. MP4 H.264/AAC, lu sur la page, puis « À approuver ». Échec : retour « À valider » avec « Relancer ». Le bandeau demande ffmpeg avec `drawtext` (présent dans l'image Docker, absent du ffmpeg Homebrew de base) |
 
 ## V2 : Shorts
 
@@ -87,5 +87,5 @@ Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait 
 ## Prochaines étapes suggérées
 
 1. Détection des trous (fin de l'étape 0).
-2. Rendu MP4 minimal (image fixe ou fond vidéo, logo, intro, outro, à partir de la piste maîtresse), pour que les vidéos puissent enfin passer « À approuver ».
-3. Rendu vertical des Shorts avec sous-titres incrustés.
+2. Rendu vertical des Shorts avec sous-titres incrustés (demande un ffmpeg avec libass ou drawtext).
+3. Premier rendu complet d'un vrai culte sur le serveur Docker : vérifier le bandeau de l'orateur et la durée du rendu.

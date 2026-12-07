@@ -227,5 +227,34 @@ class ViewTests(TestCase):
         path.mkdir()
         (path / "culte 1.mp4").write_bytes(b"video")
         self.client.force_login(self.member)
-        response = self.client.get("/media/renders/culte%201.mp4")
+        response = self.client.get("/media/renders/culte%201.mp4", headers={"X-Kodesh-Proxy": "nginx"})
         self.assertEqual(response["X-Accel-Redirect"], "/protected-media/renders/culte%201.mp4")
+
+    @override_settings(MEDIA_USE_X_ACCEL=True)
+    def test_media_is_sent_by_django_without_nginx_in_front(self):
+        # .env copié depuis .env.example puis runserver : sans nginx, la réponse X-Accel serait vide.
+        path = Path(self.media) / "renders"
+        path.mkdir()
+        (path / "v.mp4").write_bytes(b"video")
+        self.client.force_login(self.member)
+        response = self.client.get("/media/renders/v.mp4")
+        self.assertNotIn("X-Accel-Redirect", response)
+        self.assertEqual(b"".join(response.streaming_content), b"video")
+
+    def test_media_answers_byte_ranges(self):
+        path = Path(self.media) / "renders"
+        path.mkdir()
+        (path / "v.mp4").write_bytes(b"0123456789")
+        self.client.force_login(self.member)
+        url = "/media/renders/v.mp4"
+        whole = self.client.get(url)
+        self.assertEqual(whole["Accept-Ranges"], "bytes")
+        cases = {"bytes=0-1": (b"01", "bytes 0-1/10"), "bytes=7-": (b"789", "bytes 7-9/10"),
+                 "bytes=-2": (b"89", "bytes 8-9/10"), "bytes=5-99": (b"56789", "bytes 5-9/10")}
+        for header, (body, content_range) in cases.items():
+            with self.subTest(header):
+                response = self.client.get(url, headers={"Range": header})
+                self.assertEqual(response.status_code, 206)
+                self.assertEqual(response["Content-Range"], content_range)
+                self.assertEqual(b"".join(response.streaming_content), body)
+        self.assertEqual(self.client.get(url, headers={"Range": "bytes=20-"}).status_code, 416)

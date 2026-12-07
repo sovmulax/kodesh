@@ -6,6 +6,9 @@ from library.models import ProductionTemplate, Speaker
 from .models import YOUTUBE_DESCRIPTION_MAX, Batch, Video
 
 AUDIO_EXTENSIONS = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".opus", ".flac", ".amr", ".3gp"}
+# Rushes vidéo (filmés en 1080p) : assemblés, habillés et rendus en MP4.
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts"}
+ACCEPTED_EXTENSIONS = AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
 
 
 class MultipleFileInput(forms.ClearableFileInput):
@@ -14,7 +17,7 @@ class MultipleFileInput(forms.ClearableFileInput):
 
 class MultipleFileField(forms.FileField):
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault("widget", MultipleFileInput(attrs={"accept": ",".join(sorted(AUDIO_EXTENSIONS))}))
+        kwargs.setdefault("widget", MultipleFileInput(attrs={"accept": ",".join(sorted(ACCEPTED_EXTENSIONS))}))
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):
@@ -29,7 +32,10 @@ class BatchUploadForm(forms.Form):
         label="Modèle", queryset=ProductionTemplate.objects.filter(is_active=True), empty_label=None
     )
     label = forms.CharField(label="Libellé (facultatif)", max_length=150, required=False)
-    files = MultipleFileField(label="Fichiers audio des deux téléphones")
+    files = MultipleFileField(
+        label="Fichiers audio des deux téléphones, ou rushes vidéo",
+        help_text="Audio : M4A, MP3, WAV… Rushes : MP4, MOV, MKV… (un ou plusieurs fichiers à mettre bout à bout).",
+    )
     transcription_engine = forms.ChoiceField(
         label="Transcription", choices=Batch.TranscriptionEngine.choices, widget=forms.RadioSelect,
         initial=Batch.TranscriptionEngine.LOCAL, required=False,
@@ -62,7 +68,7 @@ class BatchUploadForm(forms.Form):
 
     def clean_files(self):
         files = self.cleaned_data["files"]
-        rejected = [f.name for f in files if not any(f.name.lower().endswith(ext) for ext in AUDIO_EXTENSIONS)]
+        rejected = [f.name for f in files if not any(f.name.lower().endswith(ext) for ext in ACCEPTED_EXTENSIONS)]
         if rejected:
             raise forms.ValidationError(f"Formats non pris en charge : {', '.join(rejected)}")
         return files

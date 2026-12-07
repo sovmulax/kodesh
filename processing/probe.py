@@ -17,6 +17,10 @@ class AudioInfo:
     channels: int | None
     bit_rate: int | None
     creation_time: datetime.datetime | None
+    # Piste image (rushes) : absente pour un audio, même s'il porte une pochette.
+    has_video: bool = False
+    width: int | None = None
+    height: int | None = None
 
 
 def probe(path, *, timeout=60):
@@ -24,7 +28,7 @@ def probe(path, *, timeout=60):
         completed = subprocess.run(
             [
                 "ffprobe", "-v", "error", "-print_format", "json",
-                "-show_format", "-show_streams", "-select_streams", "a:0", str(path),
+                "-show_format", "-show_streams", str(path),
             ],
             capture_output=True, text=True, timeout=timeout, check=False,
         )
@@ -37,9 +41,12 @@ def probe(path, *, timeout=60):
 
     data = json.loads(completed.stdout or "{}")
     streams = data.get("streams") or []
-    if not streams:
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    if not audio:
         raise ProbeError("Aucune piste audio dans ce fichier.")
-    stream, fmt = streams[0], data.get("format") or {}
+    images = [s for s in streams if _is_moving_picture(s)]
+    stream, fmt = audio[0], data.get("format") or {}
+    image = images[0] if images else {}
     tags = {**(fmt.get("tags") or {}), **(stream.get("tags") or {})}
 
     return AudioInfo(
@@ -49,7 +56,17 @@ def probe(path, *, timeout=60):
         channels=_to_int(stream.get("channels")),
         bit_rate=_to_int(stream.get("bit_rate") or fmt.get("bit_rate")),
         creation_time=_to_datetime(tags.get("creation_time")),
+        has_video=bool(images),
+        width=_to_int(image.get("width")),
+        height=_to_int(image.get("height")),
     )
+
+
+def _is_moving_picture(stream):
+    """Une vraie piste vidéo, pas la pochette d'un MP3 ou d'un M4A (image jointe)."""
+    if stream.get("codec_type") != "video":
+        return False
+    return not (stream.get("disposition") or {}).get("attached_pic")
 
 
 def _to_float(value):

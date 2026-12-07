@@ -95,7 +95,7 @@ class BatchLogEntry(models.Model):
 
 
 class SourceFile(models.Model):
-    """Un fichier audio déposé, avec ce que l'analyse en a appris."""
+    """Un fichier déposé (audio, ou rush vidéo), avec ce que l'analyse en a appris."""
 
     class Device(models.TextChoices):
         UNKNOWN = "unknown", "Inconnu"
@@ -126,6 +126,11 @@ class SourceFile(models.Model):
     name_recorded_at = models.DateTimeField("début d'après le nom", null=True, blank=True)
     name_received_on = models.DateField("reçu le (WhatsApp)", null=True, blank=True)
     name_sequence = models.PositiveIntegerField("numéro dans le nom", null=True, blank=True)
+
+    # Piste image : le fichier est un rush vidéo (sinon un audio)
+    has_video = models.BooleanField("rush vidéo", default=False)
+    width = models.PositiveIntegerField("largeur (px)", null=True, blank=True)
+    height = models.PositiveIntegerField("hauteur (px)", null=True, blank=True)
 
     # Ordre dans la vidéo, choisi par l'équipe en glissant les fichiers (vide : ordre chronologique)
     position = models.PositiveIntegerField("ordre dans la vidéo", null=True, blank=True)
@@ -389,6 +394,7 @@ class VideoEvent(models.Model):
         METADATA = "metadata", "Thème, titre, description et tags"
         SHORTS = "shorts", "Extraits pour les Shorts"
         MASTER = "master", "Piste maîtresse"
+        RENDER = "render", "Rendu de la vidéo"
 
     video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="events")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
