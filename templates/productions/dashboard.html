@@ -15,6 +15,10 @@
   {% endif %}
 </div>
 
+{% if disk.low %}
+<p class="callout callout-warn">Il ne reste que {{ disk.free|octets }} de libre sur le serveur : un dépôt ou un rendu risque d'échouer. <a href="{% url 'productions:storage' %}">Libérer de la place</a></p>
+{% endif %}
+
 <div class="tiles">
   {% for tile in tiles %}
   <a class="tile tile-{{ tile.status }}{% if not tile.count %} tile-empty{% endif %}" href="#{{ tile.anchor }}">

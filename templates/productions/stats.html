@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load kodesh l10n %}
+{% block title %}Statistiques{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Statistiques</h1>
+    <p class="muted">La production des vidéos et la consommation de l'IA : {{ period.label|lower }}.</p>
+  </div>
+  <nav class="segmented" aria-label="Période">
+    {% for key, label in periods %}<a href="?periode={{ key }}"{% if key == period.key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+</div>
+
+{# ---------------------------------------------------------------- Production #}
+<h2 class="section-title">Production</h2>
+<div class="stat-tiles">
+  <div class="stat"><span class="stat-label">Vidéos créées</span><strong class="stat-value">{{ production.videos_created }}</strong><span class="stat-sub">{{ production.batches }} dépôt{{ production.batches|pluralize }}, {{ production.files }} fichier{{ production.files|pluralize }}</span></div>
+  <div class="stat"><span class="stat-label">Vidéos publiées</span><strong class="stat-value">{{ production.videos_published }}</strong><span class="stat-sub">{{ production.shorts_rendered }} Short{{ production.shorts_rendered|pluralize }} rendu{{ production.shorts_rendered|pluralize }}</span></div>
+  <div class="stat"><span class="stat-label">Enregistrements déposés</span><strong class="stat-value">{{ production.deposited_seconds|heures }}</strong><span class="stat-sub">audios et rushes</span></div>
+  <div class="stat"><span class="stat-label">Du dépôt à la publication</span><strong class="stat-value">{% if production.median_days is not None %}{{ production.median_days }} j{% else %}—{% endif %}</strong><span class="stat-sub">délai médian</span></div>
+  <div class="stat"><span class="stat-label">Rendus réussis</span><strong class="stat-value">{% if production.render_success is not None %}{{ production.render_success }} %{% else %}—{% endif %}</strong><span class="stat-sub">{{ production.renders_finished }} réussi{{ production.renders_finished|pluralize }}, {{ production.renders_failed }} échec{{ production.renders_failed|pluralize }}</span></div>
+</div>
+
+<div class="split stats-split">
+  <section class="card">
+    <h3 class="chart-title">Vidéos par mois</h3>
+    {% include "productions/includes/bar_chart.html" with chart=production.chart grouped=True unit="nombre" %}
+  </section>
+  <section class="card">
+    <h3 class="chart-title">Où en sont les vidéos <span class="muted small">aujourd'hui</span></h3>
+    <ul class="hbars">
+      {% for row in production.pipeline %}
+      <li>
+        <span class="hbar-label">{{ row.label }}</span>
+        <span class="hbar-track"><span class="hbar" style="width: {{ row.width|unlocalize }}%"></span></span>
+        <strong class="hbar-value">{{ row.count }}</strong>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+{# ---------------------------------------------------------------- IA #}
+<h2 class="section-title">Intelligence artificielle</h2>
+<p class="muted small section-help">Coûts renvoyés par OpenRouter avec chaque requête, en crédits OpenRouter (dollars).{% if ai.simulated %} {{ ai.simulated }} requête{{ ai.simulated|pluralize }} de l'IA simulée, gratuite{{ ai.simulated|pluralize }}, ne {{ ai.simulated|pluralize:"est,sont" }} pas comptée{{ ai.simulated|pluralize }}.{% endif %}</p>
+
+<div class="stat-tiles">
+  <div class="stat stat-hero"><span class="stat-label">Dépense sur la période</span><strong class="stat-value">{{ ai.cost|dollars }}</strong><span class="stat-sub">{{ ai.requests|nombre }} requête{{ ai.requests|pluralize }}</span></div>
+  <div class="stat">
+    <span class="stat-label">Ce mois-ci</span>
+    <strong class="stat-value">{{ ai.month_cost|dollars }}</strong>
+    <span class="stat-sub">{% if ai.month_cost %}environ {{ ai.projection|dollars }} sur le mois{% else %}rien pour l'instant{% endif %}</span>
+    {% if ai.budget %}
+    <span class="budget{% if ai.projection_share > 100 %} is-over{% endif %}" role="img" aria-label="{{ ai.budget_share }} % du budget de {{ ai.budget|dollars }}">
+      <span style="width: {% if ai.budget_share > 100 %}100{% else %}{{ ai.budget_share }}{% endif %}%"></span>
+    </span>
+    <span class="stat-sub">{{ ai.budget_share }} % du budget de {{ ai.budget|dollars }}{% if ai.projection_share > 100 %} · dépassement prévu{% endif %}</span>
+    {% endif %}
+  </div>
+  <div class="stat"><span class="stat-label">Par vidéo</span><strong class="stat-value">{% if ai.cost_per_video is not None %}{{ ai.cost_per_video|dollars }}{% else %}—{% endif %}</strong><span class="stat-sub">en moyenne, sur {{ ai.videos }} vidéo{{ ai.videos|pluralize }}</span></div>
+  <div class="stat"><span class="stat-label">Audio transcrit par OpenRouter</span><strong class="stat-value">{{ ai.audio_seconds|heures }}</strong><span class="stat-sub">transcription rapide</span></div>
+  <div class="stat"><span class="stat-label">Échecs</span><strong class="stat-value">{{ ai.failures }}</strong><span class="stat-sub">pour {{ ai.successes }} réussite{{ ai.successes|pluralize }} (rédaction, transcription)</span></div>
+</div>
+
+<section class="card">
+  <h3 class="chart-title">Dépense par mois, par tâche</h3>
+  {% include "productions/includes/bar_chart.html" with chart=ai.chart unit="dollars" %}
+</section>
+
+<section class="card table-card">
+  <h3 class="chart-title">Par tâche</h3>
+  <table class="stats-table">
+    <thead><tr><th>Tâche</th><th>Requêtes</th><th>Tokens envoyés</th><th>Tokens reçus</th><th>Audio</th><th>Coût</th><th>Part</th></tr></thead>
+    <tbody>
+      {% for task in ai.tasks %}
+      <tr>
+        <td><span class="legend-dot series-{{ task.series }}" aria-hidden="true"></span>{{ task.label }}</td>
+        <td>{{ task.requests|nombre }}</td>
+        <td>{{ task.prompt|nombre }}</td>
+        <td>{{ task.completion|nombre }}</td>
+        <td>{% if task.audio %}{{ task.audio|heures }}{% else %}—{% endif %}</td>
+        <td><strong>{{ task.cost|dollars }}</strong></td>
+        <td>{% if task.cost and not task.share %}&lt; 1{% else %}{{ task.share }}{% endif %} %</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td>Total</td><td>{{ ai.requests|nombre }}</td><td>{{ ai.prompt_tokens|nombre }}</td><td>{{ ai.completion_tokens|nombre }}</td><td>{% if ai.audio_seconds %}{{ ai.audio_seconds|heures }}{% else %}—{% endif %}</td><td><strong>{{ ai.cost|dollars }}</strong></td><td></td></tr></tfoot>
+  </table>
+</section>
+
+<div class="split stats-split">
+  <section class="card table-card">
+    <h3 class="chart-title">Par modèle</h3>
+    {% if ai.models %}
+    <table class="stats-table">
+      <thead><tr><th>Modèle</th><th>Requêtes</th><th>Coût</th><th>Part</th></tr></thead>
+      <tbody>
+        {% for row in ai.models %}<tr><td><code>{{ row.model }}</code></td><td>{{ row.requests|nombre }}</td><td><strong>{{ row.cost|dollars }}</strong></td><td>{% if row.cost and not row.share %}&lt; 1{% else %}{{ row.share }}{% endif %} %</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted small">Aucune requête sur la période.</p>{% endif %}
+  </section>
+  <section class="card table-card">
+    <h3 class="chart-title">Vidéos qui ont coûté le plus</h3>
+    {% if ai.top_videos %}
+    <table class="stats-table">
+      <thead><tr><th>Vidéo</th><th>Requêtes</th><th>Coût</th></tr></thead>
+      <tbody>
+        {% for row in ai.top_videos %}<tr><td><a href="{% url 'productions:video_detail' row.video %}">{{ row.name }}</a></td><td>{{ row.requests|nombre }}</td><td><strong>{{ row.cost|dollars }}</strong></td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted small">Aucune requête liée à une vidéo sur la période.</p>{% endif %}
+  </section>
+</div>
+{% if not ai.budget %}<p class="muted small">Pour suivre un budget mensuel, renseignez <code>AI_MONTHLY_BUDGET</code> (en dollars) dans la configuration du serveur.</p>{% endif %}
+{% endblock %}

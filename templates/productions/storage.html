@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% load l10n kodesh %}
+{% block title %}Espace disque{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Espace disque</h1>
+    <p class="muted">Ce que Kodesh occupe sur le serveur, et de quoi libérer de la place.</p>
+  </div>
+</div>
+
+{% if disk %}
+<section class="card storage-disk">
+  <div class="card-head">
+    <h2>Disque du serveur</h2>
+    <strong class="storage-free{% if disk.low %} is-low{% endif %}">{{ disk.free|octets }} libres <span class="muted">sur {{ disk.total|octets }}</span></strong>
+  </div>
+  <div class="storage-meter{% if disk.low %} is-low{% endif %}" role="img" aria-label="Disque occupé à {{ disk.used_percent }} %">
+    <span style="width: {{ disk.used_percent|unlocalize }}%"></span>
+  </div>
+  <p class="small muted">Occupé à {{ disk.used_percent }} %, dont {{ media_total|octets }} pour les fichiers de Kodesh ; le reste : système, base de données, autres logiciels.</p>
+  {% if disk.low %}<p class="callout callout-warn">Il reste peu de place : un dépôt de rushes ou un rendu risque d'échouer. Libérez de la place ci-dessous.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>Ce que Kodesh occupe</h2>
+    <strong>{{ media_total|octets }}</strong>
+  </div>
+  {% if media_total %}
+  <div class="storage-stack" aria-hidden="true">
+    {% for folder in folders %}{% if folder.bytes %}<span class="seg-{{ folder.key }}" style="width: {{ folder.share|unlocalize }}%" title="{{ folder.label }} : {{ folder.bytes|octets }}"></span>{% endif %}{% endfor %}
+  </div>
+  {% endif %}
+  <ul class="storage-folders">
+    {% for folder in folders %}
+    <li>
+      <span class="storage-dot seg-{{ folder.key }}" aria-hidden="true"></span>
+      <span class="storage-folder-name"><strong>{{ folder.label }}</strong><span class="small muted">{{ folder.help }}{% if not folder.work %} Jamais supprimés depuis cette page.{% endif %}</span></span>
+      <span class="small muted">{{ folder.files }} fichier{{ folder.files|pluralize }}</span>
+      <strong class="storage-size">{{ folder.bytes|octets }}</strong>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<h2 class="section-title">Libérer de la place</h2>
+<p class="muted small section-help">Les suppressions sont définitives. Une vidéo qui n'est pas encore publiée garde toujours ses fichiers : elle en a encore besoin.</p>
+
+<div class="cleanup-grid">
+  <section class="card cleanup-card">
+    <h3>Travail des vidéos publiées</h3>
+    <p class="small">Fichiers déposés, vignettes et pistes maîtresses des vidéos publiées. Leur vidéo rendue et leurs Shorts restent téléchargeables ; en revanche, on ne pourra plus refaire leur rendu.</p>
+    {% include "productions/includes/cleanup_form.html" with selection=working action="working" %}
+  </section>
+
+  <section class="card cleanup-card">
+    <h3>Vidéos rendues anciennes</h3>
+    <p class="small">MP4 et Shorts des vidéos publiées il y a longtemps : ils sont déjà sur YouTube.</p>
+    <form method="get" class="cleanup-filter">
+      <label for="jours">Publiées depuis plus de</label>
+      <select id="jours" name="jours" onchange="this.form.requestSubmit()">
+        {% for value, label in day_choices %}<option value="{{ value }}"{% if value == days %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit" class="secondary small">Afficher</button></noscript>
+    </form>
+    {% include "productions/includes/cleanup_form.html" with selection=old_renders action="old_renders" %}
+  </section>
+
+  <section class="card cleanup-card">
+    <h3>Fichiers orphelins et temporaires</h3>
+    <p class="small">Fichiers des dossiers de travail que plus rien n'utilise : rendus interrompus, anciens rendus remplacés, restes d'une vidéo supprimée. Ceux de moins d'un jour sont laissés, au cas où ils seraient en cours d'écriture.</p>
+    {% if orphans %}
+    <details class="cleanup-list">
+      <summary class="small">Voir la liste</summary>
+      <ul>{% for name in orphans.names|slice:":40" %}<li>{{ name }}</li>{% endfor %}{% if orphans.count > 40 %}<li class="muted">… et {{ orphans.count|add:"-40" }} autres</li>{% endif %}</ul>
+    </details>
+    {% endif %}
+    {% include "productions/includes/cleanup_form.html" with selection=orphans action="orphans" %}
+  </section>
+</div>
+
+<section class="section">
+  <h2 class="section-title">Vidéo par vidéo <span class="count">{{ videos_count }}</span></h2>
+  <p class="muted small section-help">Les vidéos publiées qui ont encore des fichiers sur le serveur, les plus lourdes d'abord. Cliquez sur une ligne pour choisir quoi supprimer.</p>
+  {% if videos %}
+  <div class="card storage-videos">
+    <div class="storage-video-row storage-videos-head small muted" aria-hidden="true">
+      <span>Vidéo</span><span>Travail</span><span>Rendue</span><span>Shorts</span><span>Total</span><span></span>
+    </div>
+    {% for row in videos %}{% with video=row.video %}
+    <details class="storage-video">
+      <summary class="storage-video-row">
+        <span class="storage-video-title">
+          <a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
+          <span class="small muted">Publiée le {{ video.published_at|date:"j F Y" }}{% if video.youtube_url %} · sur YouTube{% endif %}</span>
+        </span>
+        {% for part in row.parts %}<span class="storage-size{% if not part.present %} muted{% endif %}" data-label="{{ part.label }}">{% if part.present %}{{ part.bytes|octets }}{% else %}—{% endif %}</span>{% endfor %}
+        <strong class="storage-size" data-label="Total">{{ row.total|octets }}</strong>
+        <span class="button secondary small">{% include "includes/icon.html" with name="trash" %}Choisir…</span>
+      </summary>
+      <form method="post" class="storage-video-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="video">
+        <input type="hidden" name="video" value="{{ video.pk }}">
+        <fieldset>
+          <legend class="small">À supprimer du serveur</legend>
+          {% for part in row.parts %}{% if part.present %}
+          <label class="check"><input type="checkbox" name="parts" value="{{ part.key }}"> {{ part.label }} <span class="muted">({{ part.bytes|octets }})</span></label>
+          {% endif %}{% endfor %}
+        </fieldset>
+        <label class="check confirm"><input type="checkbox" name="confirme" value="1" required> Je comprends que la suppression est définitive.</label>
+        <button type="submit" class="danger small">{% include "includes/icon.html" with name="trash" %}Supprimer</button>
+      </form>
+    </details>
+    {% endwith %}{% endfor %}
+  </div>
+  {% if videos_count > videos|length %}<p class="muted small">Les {{ videos|length }} plus lourdes sont affichées.</p>{% endif %}
+  {% else %}
+  <p class="empty">Aucune vidéo publiée n'a encore de fichiers sur le serveur.</p>
+  {% endif %}
+</section>
+
+{% if cleanups %}
+<section class="section">
+  <h2 class="section-title">Dernières libérations</h2>
+  <div class="card table-card">
+    <table>
+      <thead><tr><th>Le</th><th>Par</th><th>Nettoyage</th><th>Fichiers</th><th>Libéré</th></tr></thead>
+      <tbody>
+        {% for cleanup in cleanups %}
+        <tr>
+          <td>{{ cleanup.created_at|date:"j F Y, H:i" }}</td>
+          <td>{{ cleanup.user.get_full_name|default:cleanup.user.username|default:"—" }}</td>
+          <td>{{ cleanup.get_kind_display }}{% if cleanup.detail %} <span class="muted">· {{ cleanup.detail }}</span>{% endif %}</td>
+          <td>{{ cleanup.files }}</td>
+          <td>{{ cleanup.bytes|octets }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

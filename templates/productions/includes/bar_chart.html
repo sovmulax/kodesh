@@ -1,0 +1,20 @@
+{% load kodesh l10n %}{# Graphique en barres par mois : empilées (une série par tâche) ou groupées. unit : « dollars » ou « nombre ». #}
+<div class="chart-legend" aria-hidden="true">
+  {% for key, label in chart.series %}<span><span class="legend-dot series-{{ forloop.counter }}"></span>{{ label }}</span>{% endfor %}
+</div>
+<div class="chart{% if grouped %} chart-grouped{% endif %}" role="img" aria-label="{% for column in chart.columns %}{{ column.label }} : {% for segment in column.segments %}{{ segment.label }} {% if unit == 'dollars' %}{{ segment.value|dollars }}{% else %}{{ segment.value }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endfor %}">
+  <div class="chart-axis" aria-hidden="true">
+    <span>{% if unit == "dollars" %}{{ chart.peak|dollars }}{% else %}{{ chart.peak|floatformat:0 }}{% endif %}</span>
+    <span>0</span>
+  </div>
+  <div class="chart-plot">
+    {% for column in chart.columns %}
+    <div class="chart-col" title="{{ column.label }} — {% for segment in column.segments %}{{ segment.label }} : {% if unit == 'dollars' %}{{ segment.value|dollars }}{% else %}{{ segment.value }}{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}">
+      <div class="chart-bars">
+        {% for segment in column.segments %}{% if grouped or segment.value %}<span class="chart-bar series-{{ forloop.counter }}" style="height: {{ segment.height|unlocalize }}%"></span>{% endif %}{% endfor %}
+      </div>
+      <span class="chart-x">{{ column.label }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>

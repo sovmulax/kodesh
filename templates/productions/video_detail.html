@@ -48,6 +48,8 @@
     <video src="{{ short.output.url }}" controls preload="metadata" playsinline></video>
     <a class="button secondary small" href="{{ short.output.url }}" download>{% include "includes/icon.html" with name="download" %}Télécharger</a>
   </div>
+  {% elif short.status == "rendered" %}
+  <p class="small muted">Fichier supprimé du serveur pour libérer de la place.</p>
   {% endif %}
   {% if short.error_message %}<p class="small {% if short.status == 'rendered' %}muted{% else %}error{% endif %}">{% if short.status != "rendered" %}Le rendu a échoué : {% endif %}{{ short.error_message }}</p>{% endif %}
 
@@ -107,7 +109,8 @@
           {% if source.waveform %}<canvas class="wave" data-peaks="{{ source.waveform|join:',' }}" aria-label="Forme d'onde de {{ source.original_name }}"></canvas>
           {% else %}<span class="small muted">Forme d'onde pas encore calculée.</span>{% endif %}
         </div>
-        {% if source.has_video %}<video src="{{ source.file.url }}" controls preload="none" class="order-rush"></video>{% else %}<audio src="{{ source.file.url }}" controls preload="none"></audio>{% endif %}
+        {% if not source.file %}<p class="small muted">Fichier supprimé du serveur pour libérer de la place.</p>
+        {% elif source.has_video %}<video src="{{ source.file.url }}" controls preload="none" class="order-rush"></video>{% else %}<audio src="{{ source.file.url }}" controls preload="none"></audio>{% endif %}
       </li>
       {% endwith %}{% endfor %}
     </ol>
@@ -126,6 +129,8 @@
   {% if video.master_audio %}
   <p class="small">Les fichiers gardés, dans cet ordre, au volume du modèle ({{ video.template.target_lufs|floatformat:"-1" }} LUFS) : c'est le son de la vidéo.</p>
   <audio src="{{ video.master_audio.url }}" controls preload="none" class="master-audio"></audio>
+  {% elif files_freed %}
+  <p class="small muted">Supprimée du serveur pour libérer de la place, avec les fichiers déposés.</p>
   {% else %}
   <p class="small muted">Pas encore construite. Elle assemble les fichiers gardés dans l'ordre ci-dessus et les ramène au volume du modèle ; écoutez ensuite le résultat ici.</p>
   {% endif %}
@@ -230,6 +235,11 @@
   </div>
   <video src="{{ video.output.url }}" controls preload="metadata" class="rendered"></video>
 </section>
+{% elif video.status == "published" %}
+<section class="card">
+  <h2>Vidéo rendue</h2>
+  <p class="freed-note small muted">{% include "includes/icon.html" with name="disk" %}<span>Le MP4 a été supprimé du serveur pour libérer de la place.{% if video.youtube_url %} La vidéo reste en ligne : <a href="{{ video.youtube_url }}" target="_blank" rel="noopener">la voir sur YouTube</a>.{% endif %}</span></p>
+</section>
 {% endif %}
 
 <section class="card">
@@ -245,7 +255,7 @@
     <li class="flow-step{% if not video.template.outro %} flow-missing{% endif %}"><small>Outro</small><strong>{{ video.template.outro.name|default:"aucune" }}</strong>{% if video.template.outro and video.template.outro_audio %}<span class="small muted">son : {{ video.template.outro_audio.name }}</span>{% endif %}</li>
   </ol>
 
-  {% if render_kind == "rush" or render_kind == "audio" or render_kind == "mixed" %}
+  {% if render_kind == "rush" and not files_freed or render_kind == "audio" and not files_freed or render_kind == "mixed" and not files_freed %}
   <div class="montage-entry">
     <span class="montage-entry-icon" aria-hidden="true">{% include "includes/icon.html" with name="edit" %}</span>
     <div>

@@ -1,0 +1,12 @@
+{% load kodesh %}{% if selection %}
+<form method="post" class="cleanup-form">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="{{ action }}">
+  {% if action == "old_renders" %}<input type="hidden" name="jours" value="{{ days }}">{% endif %}
+  <p class="cleanup-amount"><strong>{{ selection.bytes|octets }}</strong> <span class="muted small">en {{ selection.count }} fichier{{ selection.count|pluralize }}</span></p>
+  <label class="check confirm"><input type="checkbox" name="confirme" value="1" required> Je comprends que la suppression est définitive.</label>
+  <button type="submit" class="danger">{% include "includes/icon.html" with name="trash" %}Supprimer</button>
+</form>
+{% else %}
+<p class="cleanup-amount muted"><strong>0 o</strong> <span class="small">· rien à supprimer</span></p>
+{% endif %}

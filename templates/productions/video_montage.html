@@ -20,7 +20,9 @@
   </div>
 </div>
 
-{% if not editor.clips %}
+{% if files_freed %}
+<p class="empty">Les fichiers de cette vidéo ont été supprimés du serveur pour libérer de la place : le montage ne peut plus être affiché.</p>
+{% elif not editor.clips %}
 <p class="empty">Aucun fichier n'est gardé dans cette vidéo : choisissez-les à l'étape <a href="{% url 'productions:video_detail' video.pk %}?etape=fichiers">Fichiers</a>.</p>
 {% else %}
 {% if kind == "mixed" %}<p class="callout callout-warn">Cette vidéo mêle des rushes et des audios : le rendu sera refusé tant que les audios restent cochés à l'étape « Fichiers ».</p>{% endif %}

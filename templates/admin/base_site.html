@@ -3,12 +3,13 @@
 
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title }}{% endblock %}
 
-{# Une seule charte, claire : pas de thème sombre. #}
-{% block dark-mode-vars %}{% endblock %}
+{% comment %}Thème clair ou sombre : bouton de l'admin (theme.js de Django), même réglage que l'application.
+Les couleurs des deux thèmes viennent de tokens.css (light-dark).{% endcomment %}
 
 {# Chargées dans extrahead, donc après toutes les feuilles de style propres à l'admin. #}
 {% block extrahead %}
 {{ block.super }}
+{% include "includes/theme_head.html" %}
 <link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
 <link rel="stylesheet" href="{% asset 'css/admin.css' %}">
 {% endblock %}

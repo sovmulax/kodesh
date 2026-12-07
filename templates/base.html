@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Kodesh{% endblock %} · Kodesh</title>
+  {% include "includes/theme_head.html" %}
   <link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
   <link rel="stylesheet" href="{% asset 'css/app.css' %}">
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
+  <script src="{% asset 'js/theme.js' %}" defer></script>
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' class="{% if user.is_authenticated %}with-sidebar{% else %}no-sidebar{% endif %}">
   {% if user.is_authenticated %}
@@ -27,9 +29,11 @@
       {% endif %}
       <p class="sidebar-group">Bibliothèque</p>
       <a href="{% url 'library:template_list' %}"{% if view == "template_list" or view == "template_preview" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="layers" %}Modèles</a>
-      {% if perms.accounts.view_user or user.is_staff %}
+      {% if perms.accounts.view_user or perms.productions.manage_storage or perms.ai.view_aiusage or user.is_staff %}
       <p class="sidebar-group">Administration</p>
       {% if perms.accounts.view_user %}<a href="{% url 'accounts:user_list' %}"{% if view == "user_list" or view == "user_create" or view == "user_update" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="users" %}Utilisateurs</a>{% endif %}
+      {% if perms.ai.view_aiusage %}<a href="{% url 'productions:statistics' %}"{% if view == "statistics" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="chart" %}Statistiques</a>{% endif %}
+      {% if perms.productions.manage_storage %}<a href="{% url 'productions:storage' %}"{% if view == "storage" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="disk" %}Espace disque</a>{% endif %}
       {% if user.is_staff %}<a href="{% url 'admin:index' %}">{% include "includes/icon.html" with name="settings" %}Réglages avancés</a>{% endif %}
       {% endif %}
     </nav>
@@ -40,6 +44,18 @@
         <span>{{ user.role_label }}</span>
       </div>
       <div class="sidebar-user-actions">
+        <details class="appearance">
+          <summary class="icon-button" title="Couleur principale" aria-label="Couleur principale">{% include "includes/icon.html" with name="palette" %}</summary>
+          <div class="appearance-panel" role="group" aria-label="Couleur principale">
+            <p class="appearance-title">Couleur principale</p>
+            <div class="swatches">
+              {% primary_colors as choices %}{% for value, label in choices %}<button type="button" class="swatch" data-primary="{{ value }}" style="--swatch: {{ value }}" title="{{ label }}" aria-label="{{ label }}"></button>{% endfor %}
+            </div>
+            <label class="appearance-custom">Autre couleur <input type="color" value="#ff9a00" data-primary-input></label>
+            <button type="button" class="link small" data-primary="">Revenir à l'orange d'origine</button>
+          </div>
+        </details>
+        <button type="button" class="icon-button theme-button" data-theme-toggle title="Thème" aria-label="Thème">{% include "includes/icon.html" with name="theme-auto" %}{% include "includes/icon.html" with name="sun" %}{% include "includes/icon.html" with name="moon" %}</button>
         <a href="{% url 'accounts:password_change' %}" title="Mon mot de passe" aria-label="Mon mot de passe">{% include "includes/icon.html" with name="key" %}</a>
         <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}<button type="submit" class="icon-button" title="Déconnexion" aria-label="Déconnexion">{% include "includes/icon.html" with name="logout" %}</button>
