@@ -25,8 +25,11 @@ if not SECRET_KEY:
         raise ImproperlyConfigured("DJANGO_SECRET_KEY doit être défini quand DJANGO_DEBUG est désactivé.")
     SECRET_KEY = "dev-only-insecure-key"
 
-ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS").split(",")
-ALLOWED_ORIGINS = env("ALLOWED_ORIGINS").split(",")
+# Vides par défaut : l'image Docker se construit sans configuration (collectstatic), et un
+# serveur mal configuré refuse toutes les requêtes plutôt que d'en accepter n'importe quel hôte.
+# Avec DJANGO_DEBUG=1, Django accepte de toute façon localhost.
+ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
+ALLOWED_ORIGINS = env.list("ALLOWED_ORIGINS", default=[])
 CSRF_TRUSTED_ORIGINS = ALLOWED_ORIGINS.copy()
 
 INSTALLED_APPS = [
