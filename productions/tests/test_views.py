@@ -99,6 +99,28 @@ class ViewTests(TestCase):
         video.refresh_from_db()
         self.assertEqual((video.title, video.trim_start), ("Le pardon", 12.5))
 
+    def test_template_can_be_changed_at_the_render_step(self):
+        video = factories.video(user=self.member)
+        other = factories.template(name="Conférence")
+        factories.template(name="Ancien", is_active=False)
+        self.client.force_login(self.member)
+        page = self.client.get(reverse("productions:video_detail", args=[video.pk]) + "?etape=rendu")
+        self.assertContains(page, "Changer de modèle")
+        self.assertContains(page, "Conférence")
+        self.assertNotContains(page, "Ancien")
+        url = reverse("productions:video_update", args=[video.pk])
+        response = self.client.post(url, {"etape": "rendu", "partie": "modele", "template": other.pk})
+        self.assertRedirects(response, reverse("productions:video_detail", args=[video.pk]) + "?etape=rendu")
+        video.refresh_from_db()
+        self.assertEqual(video.template, other)
+        self.assertTrue(video.events.filter(action="edited", comment__contains="Conférence").exists())
+
+        # Une fois rendue (à approuver), le modèle ne bouge plus : il faudrait d'abord la renvoyer.
+        Video.objects.filter(pk=video.pk).update(status=Video.Status.TO_APPROVE)
+        self.client.post(url, {"etape": "rendu", "partie": "modele", "template": self.template.pk})
+        video.refresh_from_db()
+        self.assertEqual(video.template, other)
+
     def test_batch_status_partial_for_htmx(self):
         video = factories.video(user=self.member)
         self.client.force_login(self.member)

@@ -249,6 +249,14 @@
       <p class="small muted">MP4 1080p, d'après le modèle « {{ video.template }} ». <a href="{% url 'productions:video_preview' video.pk %}">Voir l'aperçu détaillé</a></p>
     </div>
   </div>
+
+  {% if can_edit and video.can_change_template %}
+  <form method="post" action="{% url 'productions:video_update' video.pk %}" class="template-form">
+    {% csrf_token %}<input type="hidden" name="etape" value="rendu"><input type="hidden" name="partie" value="modele">
+    {% include "includes/form_fields.html" with form=template_form %}
+    <button type="submit" class="secondary">Changer de modèle</button>
+  </form>
+  {% endif %}
   <ol class="flow">
     <li class="flow-step{% if not video.template.intro %} flow-missing{% endif %}"><small>Intro</small><strong>{{ video.template.intro.name|default:"aucune" }}</strong>{% if video.template.intro and video.template.intro_audio %}<span class="small muted">son : {{ video.template.intro_audio.name }}</span>{% endif %}</li>
     <li class="flow-step flow-main"><small>Contenu</small><strong>{% if render_kind == "rush" %}Rushes bout à bout{% elif render_kind == "audio" %}Piste maîtresse sur {{ video.template.get_visual_style_display|lower }}{% else %}—{% endif %}</strong><span class="small muted">logo{% if video.speaker %}, bandeau « {{ video.speaker }} »{% endif %}</span></li>

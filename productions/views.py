@@ -26,7 +26,7 @@ from processing import render as rendering
 from processing.tasks import analyze_batch, build_master_audio, make_filmstrip, render_short, render_video
 
 from . import editing, journal, steps, storage, workflow
-from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm, VideoTrimForm
+from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm, VideoTemplateForm, VideoTrimForm
 from .models import Batch, Gap, Short, SourceFile, Video, VideoEvent
 
 # Sections de l'accueil, dans l'ordre du parcours ; les sections vides ne sont pas affichées.
@@ -185,6 +185,7 @@ def _video_context(request, video, **extra):
         "video": video,
         "form": VideoInfoForm(instance=video),
         "trim_form": VideoTrimForm(instance=video),
+        "template_form": VideoTemplateForm(instance=video),
         "gaps": video.gaps.select_related("covered_by", "decided_by"),
         "shorts": video.shorts.all(),
         "events": video.events.select_related("user")[:30],
@@ -286,7 +287,10 @@ def video_update(request, pk):
     if not video.is_editable:
         messages.error(request, "Cette vidéo n'est plus modifiable.")
         return _to_video(request, video.pk)
-    trim = request.POST.get("partie") == "coupe"
+    part = request.POST.get("partie")
+    if part == "modele":
+        return _change_template(request, video)
+    trim = part == "coupe"
     form = (VideoTrimForm if trim else VideoInfoForm)(request.POST, instance=video)
     if form.is_valid():
         form.save()
@@ -296,6 +300,25 @@ def video_update(request, pk):
         return _to_video(request, video.pk, steps.RENDER if trim else None)
     extra = {"trim_form": form, "step": steps.RENDER} if trim else {"form": form, "step": steps.SHEET}
     return render(request, "productions/video_detail.html", _video_context(request, video, **extra), status=400)
+
+
+def _change_template(request, video):
+    """Change le modèle de la vidéo, à l'étape du rendu ; il s'applique au prochain rendu."""
+    if not video.can_change_template:
+        messages.error(request, "Le modèle ne peut plus être changé : la vidéo n'attend pas de rendu.")
+        return _to_video(request, video.pk, steps.RENDER)
+    previous = video.template
+    form = VideoTemplateForm(request.POST, instance=video)
+    if not form.is_valid():
+        return render(request, "productions/video_detail.html",
+                      _video_context(request, video, template_form=form, step=steps.RENDER), status=400)
+    if form.has_changed():
+        form.save()
+        workflow.log(video, VideoEvent.Action.EDITED, user=request.user,
+                     comment=f"modèle : « {previous} » → « {video.template} »")
+        messages.success(request, f"Modèle « {video.template} » appliqué."
+                         + (" Relancez le rendu pour mettre la vidéo à jour." if video.output else ""))
+    return _to_video(request, video.pk, steps.RENDER)
 
 
 @login_required

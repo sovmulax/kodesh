@@ -167,6 +167,27 @@ class VideoTrimForm(forms.ModelForm):
                 field.disabled = True
 
 
+class VideoTemplateForm(forms.ModelForm):
+    """Le modèle (intro, fond, logo, outro…) appliqué au rendu, changeable à l'étape du rendu."""
+
+    class Meta:
+        model = Video
+        fields = ["template"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        field = self.fields["template"]
+        # Les modèles actifs, plus celui de la vidéo même s'il a été désactivé depuis.
+        active = ProductionTemplate.objects.filter(is_active=True)
+        if self.instance.template_id:
+            active = active | ProductionTemplate.objects.filter(pk=self.instance.template_id)
+        field.queryset = active.distinct()
+        field.empty_label = None
+        field.help_text = "Intro, fond, logo et outro utilisés au prochain rendu."
+        if not self.instance.can_change_template:
+            field.disabled = True
+
+
 class SendBackForm(forms.Form):
     comment = forms.CharField(label="Ce qu'il faut corriger", widget=forms.Textarea(attrs={"rows": 3}))
 

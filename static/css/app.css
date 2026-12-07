@@ -276,6 +276,9 @@ aside form { margin-bottom: .75rem; }
 .trim-form > button { margin-top: 1.75rem; }
 @media (max-width: 640px) { .trim-form { grid-template-columns: 1fr; } .trim-form > button { margin-top: 0; } }
 .render-launch form { margin: 0 0 .5rem; }
+.template-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: start; margin-bottom: 1rem; }
+.template-form > button { margin-top: 1.75rem; }
+@media (max-width: 640px) { .template-form { grid-template-columns: 1fr; } .template-form > button { margin-top: 0; } }
 .render-banner { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; background: var(--k-accent-hover-soft); border-color: var(--k-accent); }
 .render-banner > div { flex: 1; min-width: 200px; }
 .render-banner p { margin: 0; }

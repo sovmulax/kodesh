@@ -280,6 +280,11 @@ class Video(models.Model):
         return self.status in self.EDITABLE_STATUSES
 
     @property
+    def can_change_template(self):
+        """Le modèle se change tant que la vidéo attend un (nouveau) rendu."""
+        return self.status in (self.Status.TO_VALIDATE, self.Status.SENT_BACK)
+
+    @property
     def is_manual(self):
         """Vidéo d'un dépôt en mode manuel : la fiche (et la transcription, si on veut) est saisie à la main."""
         return self.batch.is_manual
