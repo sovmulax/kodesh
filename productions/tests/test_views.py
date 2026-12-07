@@ -61,6 +61,44 @@ class ViewTests(TestCase):
         self.assertContains(response, "Formats non pris en charge")
         self.assertFalse(Batch.objects.exists())
 
+    def test_rushes_have_their_own_upload_page(self):
+        self.client.force_login(self.member)
+        page = self.client.get(reverse("productions:batch_create_rushes"))
+        self.assertContains(page, "Déposer des rushes")
+        self.assertContains(page, 'accept=".avi,.m4v,.mkv,.mov,.mp4,.mts,.webm"')
+        rush = SimpleUploadedFile("camera-1.mp4", b"v" * 10, content_type="video/mp4")
+        with mock.patch("productions.views.analyze_batch"), self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse("productions:batch_create_rushes"),
+                                        {"template": self.template.pk, "files": [rush]})
+        batch = Batch.objects.get()
+        self.assertRedirects(response, reverse("productions:batch_detail", args=[batch.pk]))
+
+    def test_each_upload_page_points_to_the_other_for_the_wrong_files(self):
+        self.client.force_login(self.member)
+        response = self.client.post(reverse("productions:batch_create"), {
+            "template": self.template.pk, "files": [SimpleUploadedFile("camera.mov", b"v")]})
+        self.assertContains(response, "utilisez « Déposer des rushes »")
+        response = self.client.post(reverse("productions:batch_create_rushes"), {
+            "template": self.template.pk, "files": [SimpleUploadedFile("tel.m4a", b"a")]})
+        self.assertContains(response, "utilisez « Déposer des audios »")
+        self.assertFalse(Batch.objects.exists())
+
+    def test_video_page_opens_on_the_first_step_to_do_and_forms_come_back_to_their_step(self):
+        video = factories.video(user=self.member, title="", description="")
+        self.client.force_login(self.member)
+        page = self.client.get(reverse("productions:video_detail", args=[video.pk]))
+        self.assertContains(page, 'class="stepper-step stepper-todo is-active" href="?etape=fichiers"')
+        page = self.client.get(reverse("productions:video_detail", args=[video.pk]) + "?etape=fiche")
+        self.assertContains(page, "Informations YouTube")
+        response = self.client.post(reverse("productions:video_update", args=[video.pk]), {
+            "etape": "fiche", "title": "Le pardon", "description": "Une prédication.", "tags": ""})
+        self.assertRedirects(response, reverse("productions:video_detail", args=[video.pk]) + "?etape=fiche")
+        response = self.client.post(reverse("productions:video_update", args=[video.pk]), {
+            "etape": "rendu", "partie": "coupe", "trim_start": "12.5", "trim_end": ""})
+        self.assertRedirects(response, reverse("productions:video_detail", args=[video.pk]) + "?etape=rendu")
+        video.refresh_from_db()
+        self.assertEqual((video.title, video.trim_start), ("Le pardon", 12.5))
+
     def test_batch_status_partial_for_htmx(self):
         video = factories.video(user=self.member)
         self.client.force_login(self.member)

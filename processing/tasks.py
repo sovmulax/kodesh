@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from productions import journal, workflow
-from productions.models import Batch, Video
+from productions.models import Batch, Short, Video
 
 from . import filename_hints
 from .probe import ProbeError, probe
@@ -185,6 +185,23 @@ def build_master_audio(video_id, user_id=None):
     )
 
 
+def _render_reporter(video, min_interval=2.0):
+    """Écrit l'avancement du rendu sur la vidéo, au plus une fois toutes les `min_interval` secondes."""
+    import time
+
+    last = {"at": float("-inf"), "message": None}
+
+    def report(fraction, message):
+        now = time.monotonic()
+        if message == last["message"] and now - last["at"] < min_interval:
+            return
+        last.update(at=now, message=message)
+        Video.objects.filter(pk=video.pk, status=Video.Status.RENDERING).update(
+            render_progress=round(fraction, 4), render_step=message[:200], render_updated_at=timezone.now())
+
+    return report
+
+
 @shared_task
 def render_video(video_id):
     """Rend la vidéo (file « render ») ; elle passe ensuite « à approuver »."""
@@ -207,7 +224,7 @@ def render_video(video_id):
     partial = target.with_suffix(".part.mp4")
     try:
         with tempfile.TemporaryDirectory() as folder:
-            result = render.render(video, sources, partial, workdir=folder)
+            result = render.render(video, sources, partial, workdir=folder, on_progress=_render_reporter(video))
         partial.replace(target)
     except Exception as exc:  # toute erreur ramène la vidéo « à valider », avec un bouton Relancer
         partial.unlink(missing_ok=True)
@@ -226,3 +243,42 @@ def render_video(video_id):
     notes = "".join(f" Attention : {note}." for note in result.notes)
     workflow.render_finished(video, comment=f"Vidéo de {journal.format_seconds(result.duration_seconds)}, "
                                             f"1080p, {result.picture}.{notes}")
+
+
+@shared_task
+def render_short(short_id):
+    """Rend un Short retenu (file « render ») en MP4 vertical 1080×1920."""
+    import tempfile
+    from pathlib import Path
+
+    from ai import listening
+
+    from . import render, shorts
+
+    short = Short.objects.select_related("video__template__logo", "video__template__background").get(pk=short_id)
+    if short.status != Short.Status.RENDERING:
+        logger.warning("Rendu du Short %s ignoré : statut « %s ».", short.pk, short.status)
+        return
+    name = f"shorts/short-{short.pk}-{timezone.now():%Y%m%d-%H%M%S}.mp4"
+    target = Path(settings.MEDIA_ROOT) / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(".part.mp4")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            seconds, notes = shorts.render_short(short, listening.kept_sources(short.video), partial, workdir=folder)
+        partial.replace(target)
+    except Exception as exc:  # le Short redevient « retenu », avec l'erreur affichée
+        partial.unlink(missing_ok=True)
+        if isinstance(exc, render.RenderError):
+            message = str(exc)
+            logger.warning("Rendu impossible pour le Short %s : %s", short.pk, message)
+        else:
+            message = f"Erreur inattendue pendant le rendu : {exc}"
+            logger.exception("Échec du rendu du Short %s", short.pk)
+        Short.objects.filter(pk=short.pk).update(status=Short.Status.ACCEPTED, error_message=message[:1000])
+        return
+    old = short.output.name if short.output else ""
+    Short.objects.filter(pk=short.pk).update(output=name, status=Short.Status.RENDERED,
+                                             error_message=" ".join(f"Attention : {n}." for n in notes))
+    if old and old != name:
+        short.output.storage.delete(old)

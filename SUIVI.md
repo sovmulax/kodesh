@@ -1,6 +1,6 @@
 # Suivi du projet : fait et reste à faire
 
-État au **6 décembre 2026**, d'après le découpage en versions du [BRAINSTORM](BRAINSTORM.md) (section 11).
+État au **7 décembre 2026**, d'après le découpage en versions du [BRAINSTORM](BRAINSTORM.md) (section 11).
 À tenir à jour à chaque session.
 
 Légende : ✅ fait · 🟡 en partie · ⬜ à faire · ❌ abandonné
@@ -10,7 +10,9 @@ Légende : ✅ fait · 🟡 en partie · ⬜ à faire · ❌ abandonné
 - **Le circuit humain est prêt** : dépôt, écoute, regroupement en vidéos, fiche YouTube rédigée par l'IA, Shorts proposés, approbation, publication. Tout est testé de bout en bout.
 - **L'étape 0 est lancée** : l'ordre des audios se règle à la main (formes d'onde, glisser-déposer) et la piste maîtresse est construite au bon volume. La détection parole/musique est abandonnée.
 - **Toutes les vidéos se rendent en MP4 1080p**, qu'elles viennent d'audios (fond du modèle, forme d'onde) ou de rushes, et peuvent aller jusqu'à « À approuver » puis être publiées.
-- **Ce qui manque encore** : la détection des trous, et le rendu des Shorts.
+- **Les Shorts retenus se rendent** en vidéo verticale 1080×1920 : l'image entière sur la même image floutée, logo, titre et sous-titres synchronisés.
+- **Nouvelle interface** : barre latérale, accueil en cartes, et chaque vidéo devient un parcours en cinq étapes (Fichiers → Fiche YouTube → Rendu → Shorts → Publication). Le rendu a sa page de suivi (avancement réel, étapes, temps restant). Les rushes ont leur propre page de dépôt.
+- **Ce qui manque encore** : la détection des trous.
 
 ## Étape 0 : preuve de concept sur de vrais fichiers
 
@@ -54,7 +56,7 @@ Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait 
 | | Tâche | État |
 |---|---|---|
 | ✅ | Extraits proposés par l'IA, validés par l'équipe | 3 à 5 extraits de 30 à 60 s (réglables), à retenir ou écarter |
-| 🟡 | Correction du texte, puis rendu vertical avec sous-titres incrustés | Correction du texte faite ; rendu vertical à faire |
+| ✅ | Correction du texte, puis rendu vertical avec sous-titres incrustés | Bouton « Créer le Short » sur chaque extrait retenu, ou « Créer les Shorts retenus » d'un coup (aussi après l'approbation de la vidéo). MP4 1080×1920 : l'image de la vidéo en 16:9 au centre (rushes, ou fond du modèle et forme d'onde), la même image agrandie et floutée derrière, logo en haut, titre du Short au-dessus de l'image, sous-titres en dessous. Les sous-titres reprennent le texte corrigé, coupé en phrases de 7 mots au plus et calé sur les mots de la transcription. Son : piste maîtresse si elle existe, sinon les fichiers, au volume du modèle. Environ 7 s de calcul pour un extrait de 38 s (mesuré sur ce Mac). Titre et sous-titres demandent `drawtext` (Docker) : sans lui, le Short est rendu sans texte et la carte le signale |
 | 🟡 | Titre et description propres à chaque Short | Titre proposé par l'IA ; description prévue dans la base mais pas encore rédigée |
 
 ## Plus tard, si besoin
@@ -73,6 +75,10 @@ Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait 
 - ✅ Test de bout en bout (`e2e/`) : un culte et une étude biblique fabriqués passent du dépôt à la publication.
 - ✅ Regroupement des fichiers en vidéos (tâche d'IA « Regroupement des audios en vidéos », réglable dans l'admin) et déplacement d'un fichier vers une autre vidéo depuis la page du dépôt.
 - ✅ Aperçu visuel des modèles : déroulé intro → culte → outro, écran 16:9, Short 9:16, fiche YouTube, assets (y compris les fonds vidéo).
+- ✅ **Refonte de l'interface** (7 décembre 2026) : couleurs du logo de l'église, barre latérale (menu repliable sur téléphone), accueil avec compteurs et cartes de vidéos (vignette du modèle, statut, avancement du parcours, prochaine action). Page de la vidéo en étapes, chacune avec son résumé et son état ; elle s'ouvre sur la première étape à faire, et chaque formulaire ramène à son étape. Encart « Prochaine action » et historique sur le côté.
+- ✅ **Page de suivi du rendu** : anneau d'avancement (lu dans ffmpeg avec `-progress`), étape en cours (mesure du volume, réglage du volume, encodage), temps écoulé et restant, mise à jour toutes les 2 s ; prévient si aucun worker ne prend le rendu. À la fin, la vidéo s'y lit directement.
+- ✅ **Dépôt de rushes séparé** (« Déposer des rushes ») ; chaque page de dépôt n'accepte que ses formats et renvoie vers l'autre en cas d'erreur.
+- ✅ Médias lus sous `runserver` même avec `MEDIA_USE_X_ACCEL=1` (Django n'en laisse l'envoi à nginx que si nginx est devant), avec lecture par plages (avancer dans une vidéo, Safari).
 
 ## Autre chantier : vidéos à thème en motion design
 
@@ -87,5 +93,5 @@ Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait 
 ## Prochaines étapes suggérées
 
 1. Détection des trous (fin de l'étape 0).
-2. Rendu vertical des Shorts avec sous-titres incrustés (demande un ffmpeg avec libass ou drawtext).
-3. Premier rendu complet d'un vrai culte sur le serveur Docker : vérifier le bandeau de l'orateur et la durée du rendu.
+2. Premier rendu complet d'un vrai culte et de ses Shorts sur le serveur Docker : vérifier le bandeau de l'orateur, le titre et les sous-titres des Shorts (`drawtext`), et la durée du rendu.
+3. Description propre à chaque Short (rédigée par l'IA).

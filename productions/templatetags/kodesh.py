@@ -21,3 +21,25 @@ def percent(value):
         return round(float(value) * 100)
     except (TypeError, ValueError):
         return ""
+
+
+@register.simple_tag
+def asset(path):
+    """L'adresse d'un fichier statique, qui change dès que le fichier change.
+
+    En production, collectstatic donne déjà aux fichiers un nom qui dépend de leur contenu.
+    En développement, le navigateur garderait l'ancienne version en cache (pas d'en-tête
+    Cache-Control) : on ajoute la date de modification du fichier à l'adresse.
+    """
+    from django.conf import settings
+    from django.contrib.staticfiles import finders
+    from django.templatetags.static import static
+
+    url = static(path)
+    if settings.DEBUG:
+        found = finders.find(path)
+        if found:
+            import os
+
+            url += f"?v={int(os.path.getmtime(found))}"
+    return url

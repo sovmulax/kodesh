@@ -401,8 +401,8 @@ Le risque du projet est dans l'**analyse audio**, pas dans l'interface. Dès que
 - [x] Rushes 1080p : assemblage, intro, outro, logo, bandeaux
 
 ### V2 : Shorts
-- [ ] Extraits proposés par l'IA, validés par l'équipe
-- [ ] Correction du texte, puis rendu vertical avec sous-titres incrustés mot par mot
+- [x] Extraits proposés par l'IA, validés par l'équipe
+- [x] Correction du texte, puis rendu vertical avec sous-titres incrustés (par courtes phrases, pas mot par mot : choix de la session 11)
 - [ ] Titre et description propres à chaque Short
 
 ### Plus tard, si besoin
@@ -438,3 +438,8 @@ SRT, chapitres, miniatures, publication via l'API YouTube.
   - **Piste maîtresse** : les fichiers gardés, mis bout à bout dans l'ordre choisi, normalisés au volume cible du modèle.
 - **07/12/2026, session 9** : **rushes vidéo** (fin de la V1). Un dépôt peut contenir des fichiers filmés ; une vidéo faite de rushes se rend en 1080p : intro, rushes bout à bout coupés au début et à la fin, logo en filigrane, bandeau nom et fonction de l'orateur, outro, son passé par la chaîne de la piste maîtresse. Un rendu qui échoue ramène la vidéo « à valider » au lieu de la bloquer en erreur.
 - **07/12/2026, session 10** : **rendu des vidéos issues d'audios** : la piste maîtresse sur le fond du modèle (image fixe ou vidéo en boucle), avec la forme d'onde si le modèle la demande, et le même habillage que les rushes (intro, outro, logo, bandeau). Toutes les vidéos peuvent désormais aller jusqu'à la publication.
+- **07/12/2026, session 11** : **interface et Shorts**.
+  - **Interface en parcours** : barre latérale, accueil en cartes, et chaque vidéo devient un parcours par étapes (Fichiers → Fiche YouTube → Rendu → Shorts → Publication), l'étape suivante toujours mise en avant.
+  - **Page de suivi du rendu** : on n'attend plus devant le bouton ; une page montre l'avancement réel, l'étape et le temps restant.
+  - **Rushes** : entrée à part (« Déposer des rushes ») pour plusieurs fichiers filmés à assembler, avec la même fiche YouTube que pour les audios.
+  - **Shorts** : visuel choisi, la **vidéo 16:9 entière sur fond flouté** (rien n'est coupé de l'image), sous-titres par courtes phrases sous l'image, titre au-dessus, logo en haut. Rendus d'un clic, un par un ou tous les retenus.

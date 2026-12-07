@@ -1,54 +1,93 @@
 {% extends "base.html" %}
 {% load kodesh %}
-{% block title %}Tableau de bord{% endblock %}
+{% block title %}Accueil{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Tableau de bord</h1>
-  {% if perms.productions.add_batch %}<a class="button" href="{% url 'productions:batch_create' %}">Déposer des audios</a>{% endif %}
+  <div>
+    <h1>Bonjour {{ user.first_name|default:user.username }}</h1>
+    <p class="muted">Voici où en sont les vidéos des cultes.</p>
+  </div>
+  {% if perms.productions.add_batch %}
+  <div class="actions">
+    <a class="button" href="{% url 'productions:batch_create' %}">{% include "includes/icon.html" with name="mic" %}Déposer des audios</a>
+    <a class="button secondary" href="{% url 'productions:batch_create_rushes' %}">{% include "includes/icon.html" with name="film" %}Déposer des rushes</a>
+  </div>
+  {% endif %}
 </div>
 
-{% if batches %}
-<section class="card">
-  <h2>Dépôts en cours</h2>
-  <ul class="list">
-    {% for batch in batches %}
-    <li><a href="{% url 'productions:batch_detail' batch.pk %}">{{ batch }}</a>
-      <span class="badge badge-{{ batch.status }}">{{ batch.get_status_display }}</span>
-      <span class="muted">{{ batch.template }}</span></li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-<div class="columns">
-  {% for column in columns %}
-  <section class="card column">
-    <h2>{{ column.label }} <span class="count">{{ column.videos|length }}</span></h2>
-    {% if column.help %}<p class="muted small">{{ column.help }}</p>{% endif %}
-    <ul class="list">
-      {% for video in column.videos %}
-      <li>
-        <a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
-        <div class="muted small">{{ video.template }}{% if video.event_date %} · {{ video.event_date|date:"j F Y" }}{% endif %}</div>
-        {% if video.theme and video.theme != video.subject %}<div class="small">Thème : {{ video.theme }}</div>{% endif %}
-      </li>
-      {% empty %}
-      <li class="muted small">Aucune vidéo.</li>
-      {% endfor %}
-    </ul>
-  </section>
+<div class="tiles">
+  {% for tile in tiles %}
+  <a class="tile tile-{{ tile.status }}{% if not tile.count %} tile-empty{% endif %}" href="#{{ tile.anchor }}">
+    <span class="tile-count">{{ tile.count }}</span>
+    <span class="tile-label">{{ tile.label }}</span>
+  </a>
   {% endfor %}
 </div>
 
-{% if published %}
-<section class="card">
-  <h2>Dernières vidéos publiées</h2>
-  <ul class="list">
-    {% for video in published %}
-    <li><a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
-      {% if video.youtube_url %}<a class="muted small" href="{{ video.youtube_url }}" target="_blank" rel="noopener">voir sur YouTube</a>{% endif %}</li>
+{% if batches %}
+<section class="section">
+  <h2 class="section-title">Dépôts en cours d'analyse</h2>
+  <div class="batch-strip">
+    {% for batch in batches %}
+    <a class="card batch-chip" href="{% url 'productions:batch_detail' batch.pk %}">
+      <span class="spinner small-spinner" aria-hidden="true"></span>
+      <span class="batch-chip-text"><strong>{{ batch }}</strong><span class="small muted">{{ batch.get_status_display }} · {{ batch.template }}</span></span>
+      <span class="progress progress-thin"><span style="width: {{ batch.progress|percent }}%"></span></span>
+    </a>
     {% endfor %}
-  </ul>
+  </div>
+</section>
+{% endif %}
+
+{% for column in columns %}
+<section class="section" id="section-{{ column.status }}">
+  <h2 class="section-title">{{ column.label }} <span class="count">{{ column.videos|length }}</span></h2>
+  {% if column.help %}<p class="muted small section-help">{{ column.help }}</p>{% endif %}
+  {% if column.videos %}
+  <div class="video-cards">
+    {% for video in column.videos %}
+    <a class="video-card" href="{% url 'productions:video_detail' video.pk %}?etape={{ video.next_step }}">
+      <div class="video-thumb"{% if video.thumb_image %} style="background-image: url('{{ video.thumb_image }}')"{% endif %}>
+        {% if video.thumb_video %}<video class="frame-bg" src="{{ video.thumb_video }}#t=1" muted playsinline preload="metadata" aria-hidden="true"></video>{% endif %}
+        {% if video.thumb_logo %}<img class="video-thumb-logo logo-{{ video.template.logo_position }}" src="{{ video.thumb_logo }}" alt="">{% endif %}
+        <span class="badge badge-{{ video.status }} video-thumb-badge">{{ video.get_status_display }}</span>
+        {% if video.output %}<span class="video-thumb-play" aria-hidden="true">{% include "includes/icon.html" with name="play" %}</span>{% endif %}
+        {% if video.status == "rendering" %}<span class="video-thumb-progress"><span style="width: {{ video.render_progress_percent }}%"></span></span>{% endif %}
+      </div>
+      <div class="video-card-body">
+        <strong class="video-card-title">{{ video }}</strong>
+        <span class="small muted">{% if video.event_date %}{{ video.event_date|date:"j F Y" }}{% else %}Date à préciser{% endif %}{% if video.speaker %} · {{ video.speaker }}{% endif %}</span>
+        <span class="journey" aria-label="Parcours de la vidéo">{% for done in video.journey %}<span class="{% if done %}journey-done{% endif %}"></span>{% endfor %}</span>
+        <span class="video-card-next">{{ video.next_action }} {% include "includes/icon.html" with name="arrow-right" %}</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">Aucune vidéo pour l'instant.</p>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if not columns %}
+<section class="card empty-state">
+  <h2>Aucune vidéo en préparation</h2>
+  <p class="muted">Déposez les audios ou les rushes d'un culte : Kodesh les analyse, les transcrit et prépare la vidéo.</p>
+  {% if perms.productions.add_batch %}<a class="button" href="{% url 'productions:batch_create' %}">{% include "includes/icon.html" with name="upload" %}Déposer un culte</a>{% endif %}
+</section>
+{% endif %}
+
+{% if published %}
+<section class="section">
+  <h2 class="section-title">Dernières vidéos publiées</h2>
+  <div class="card list-card">
+    <ul class="list">
+      {% for video in published %}
+      <li class="list-row"><a href="{% url 'productions:video_detail' video.pk %}">{{ video }}</a>
+        {% if video.youtube_url %}<a class="small" href="{{ video.youtube_url }}" target="_blank" rel="noopener">Voir sur YouTube</a>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
 </section>
 {% endif %}
 {% endblock %}

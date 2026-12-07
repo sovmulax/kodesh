@@ -165,6 +165,8 @@ class RenderTests(TestCase):
         self.assertAlmostEqual(info.duration_seconds, 6.0, delta=0.1, msg="intro 1 s + 5 s coupés de 1 s + outro 1 s")
         event = self.video.events.get(action=VideoEvent.Action.RENDER_FINISHED)
         self.assertIn("image fixe et forme d'onde", event.comment)
+        self.assertEqual(self.video.render_step, "Assemblage et encodage de la vidéo")
+        self.assertGreaterEqual(self.video.render_progress, 0.1)
 
     def test_a_failed_render_comes_back_to_validate_with_a_retry(self):
         from productions.views import _retryable_events
@@ -205,7 +207,7 @@ class RenderButtonTests(TestCase):
     def test_a_video_mixing_rushes_and_audios_is_refused(self):
         self.add("culte.mp4", has_video=True)
         self.add("chant.m4a", has_video=False)
-        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]))
+        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]) + "?etape=rendu")
         self.assertContains(page, "mêle des rushes et des audios")
         with mock.patch("productions.views.render_video") as task, self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(self.url, follow=True)
@@ -216,7 +218,7 @@ class RenderButtonTests(TestCase):
 
     def test_audio_videos_can_be_rendered(self):
         self.add("culte.m4a", has_video=False)
-        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]))
+        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]) + "?etape=rendu")
         self.assertContains(page, "piste maîtresse sur le fond du modèle")
         with mock.patch("productions.views.render_video") as task, self.captureOnCommitCallbacks(execute=True):
             self.client.post(self.url)
@@ -226,13 +228,107 @@ class RenderButtonTests(TestCase):
 
     def test_rushes_can_be_rendered(self):
         self.add("culte.mp4", has_video=True)
-        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]))
+        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]) + "?etape=rendu")
         self.assertContains(page, "rush")
         self.assertContains(page, f'action="{self.url}"')
         with mock.patch("productions.views.render_video") as task, self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(self.url, follow=True)
         task.delay.assert_called_once_with(self.video.pk)
-        self.assertContains(response, "Rendu lancé")
+        self.assertRedirects(response, reverse("productions:video_render", args=[self.video.pk]))
+        self.assertContains(response, "Le rendu va commencer")
         self.video.refresh_from_db()
         self.assertEqual(self.video.status, Video.Status.RENDERING)
-        self.assertContains(response, "Rendu en cours")
+        page = self.client.get(reverse("productions:video_detail", args=[self.video.pk]))
+        self.assertContains(page, "Suivre le rendu (0 %)")
+
+
+class RenderProgressPageTests(TestCase):
+    """La page de suivi : en attente, en cours (anneau, étapes, temps restant), puis le résultat."""
+
+    def setUp(self):
+        from productions.tests import factories
+
+        self.member = factories.member()
+        self.video = factories.video(user=self.member)
+        self.client.force_login(self.member)
+        self.url = reverse("productions:video_render", args=[self.video.pk])
+
+    def rendering(self, **fields):
+        from django.utils import timezone
+
+        now = timezone.now()
+        defaults = {"status": Video.Status.RENDERING, "render_started_at": now, "render_updated_at": now}
+        Video.objects.filter(pk=self.video.pk).update(**{**defaults, **fields})
+
+    def test_a_render_in_progress_shows_its_step_percent_and_remaining_time(self):
+        import datetime
+
+        from django.utils import timezone
+
+        self.rendering(render_progress=0.55, render_step="Assemblage et encodage de la vidéo",
+                       render_started_at=timezone.now() - datetime.timedelta(minutes=11))
+        page = self.client.get(self.url)
+        self.assertContains(page, "La vidéo est en cours de création")
+        self.assertContains(page, "55 %")
+        self.assertContains(page, 'hx-trigger="every 2s"')
+        self.assertContains(page, "render-step-done", count=2)
+        self.assertContains(page, "render-step-active", count=1)
+        self.assertContains(page, "9 min", msg_prefix="11 min pour 55 % : environ 9 min restantes")
+        partial = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertNotContains(partial, "<html")
+        self.assertContains(partial, 'id="render-status"')
+
+    def test_a_render_nobody_picked_up_says_to_start_a_worker(self):
+        import datetime
+
+        from django.utils import timezone
+
+        from productions.workflow import RENDER_WAITING
+
+        old = timezone.now() - datetime.timedelta(minutes=10)
+        self.rendering(render_progress=0, render_step=RENDER_WAITING, render_started_at=old, render_updated_at=old)
+        page = self.client.get(self.url)
+        self.assertContains(page, "Le rendu va commencer")
+        self.assertContains(page, "Aucun worker n'a pris la tâche")
+
+    def test_a_finished_render_shows_the_video_and_stops_polling(self):
+        from productions import workflow
+
+        self.rendering(output="renders/v.mp4")
+        workflow.render_finished(self.video, comment="Vidéo de 1 h 02 min, 1080p, image fixe.")
+        page = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertContains(page, "La vidéo est prête")
+        self.assertContains(page, "1 h 02 min")
+        self.assertContains(page, "/media/renders/v.mp4")
+        self.assertNotContains(page, "hx-trigger")
+
+    def test_a_failed_render_shows_why(self):
+        from productions import workflow
+
+        self.rendering()
+        workflow.render_failed(self.video, "La coupe du début dépasse la durée de la vidéo.")
+        page = self.client.get(self.url)
+        self.assertContains(page, "Le rendu n'a pas abouti")
+        self.assertContains(page, "La coupe du début dépasse")
+        self.assertNotContains(page, "hx-trigger")
+
+
+@skipUnless(HAS_FFMPEG, "ffmpeg n'est pas installé")
+class FfmpegProgressTests(SimpleTestCase):
+    def test_progress_is_reported_from_ffmpeg_while_it_works(self):
+        from . import master
+
+        fractions = []
+        master.run_ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=20", "-f", "null", "-"], 60,
+                          on_progress=fractions.append, duration=20)
+        self.assertTrue(fractions)
+        self.assertEqual(fractions, sorted(fractions))
+        self.assertGreater(fractions[-1], 0.9)
+
+    def test_an_ffmpeg_failure_with_progress_keeps_its_message(self):
+        from . import master
+
+        with self.assertRaises(master.MasterError) as error:
+            master.run_ffmpeg(["-i", "/nulle/part.wav", "-f", "null", "-"], 60, on_progress=lambda f: None,
+                              duration=5)
+        self.assertIn("No such file", str(error.exception))

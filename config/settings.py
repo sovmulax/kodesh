@@ -156,6 +156,7 @@ CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TASK_DEFAULT_QUEUE = "analysis"
 CELERY_TASK_ROUTES = {
     "processing.tasks.render_video": {"queue": "render"},
+    "processing.tasks.render_short": {"queue": "render"},
     "processing.tasks.*": {"queue": "analysis"},
     "ai.tasks.transcribe_*": {"queue": "transcription"},
     "ai.tasks.*": {"queue": "ai"},

@@ -263,7 +263,7 @@ class SimulatedApplicationTests(TestCase):
 
     def test_video_page_says_the_ai_is_simulated(self):
         self.client.force_login(self.video.created_by)
-        page = self.client.get(f"/videos/{self.video.pk}/")
+        page = self.client.get(f"/videos/{self.video.pk}/?etape=fiche")
         self.assertContains(page, "IA simulée")
 
     @override_settings(DEBUG=False)

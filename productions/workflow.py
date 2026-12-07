@@ -39,6 +39,9 @@ def _require_perm(user, perm):
         raise PermissionDenied("Vous n'avez pas le droit de faire cette action.")
 
 
+RENDER_WAITING = "En attente du serveur de rendu"
+
+
 def _transition(video, new_status, *, user, action, comment="", task="", **fields):
     video.status = new_status
     for name, value in fields.items():
@@ -93,8 +96,10 @@ def start_render(video, *, user):
     pending = video.pending_gaps().count()
     if pending:
         raise WorkflowError(f"Il reste {pending} trou(s) à décider avant le rendu.")
+    now = timezone.now()
     return _transition(video, Status.RENDERING, user=user, action=Action.RENDER_STARTED,
-                       task=VideoEvent.Task.RENDER)
+                       task=VideoEvent.Task.RENDER, render_progress=0.0, render_step=RENDER_WAITING,
+                       render_started_at=now, render_updated_at=now, error_message="")
 
 
 @transaction.atomic

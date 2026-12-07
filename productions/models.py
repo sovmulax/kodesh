@@ -226,6 +226,11 @@ class Video(models.Model):
     # Produits par le pipeline
     master_audio = models.FileField("piste maîtresse", upload_to="masters/", blank=True, max_length=255)
     output = models.FileField("vidéo rendue", upload_to="renders/", blank=True, max_length=255)
+    # Avancement du rendu en cours, écrit par la tâche et lu par la page de suivi
+    render_progress = models.FloatField("avancement du rendu", null=True, blank=True)
+    render_step = models.CharField("étape du rendu", max_length=200, blank=True)
+    render_started_at = models.DateTimeField("rendu lancé le", null=True, blank=True)
+    render_updated_at = models.DateTimeField("rendu mis à jour le", null=True, blank=True)
     transcript = models.TextField("transcription", blank=True)
     transcript_segments = models.JSONField(
         "segments de transcription", default=list, blank=True,
@@ -253,6 +258,10 @@ class Video(models.Model):
 
     def __str__(self):
         return self.title or self.subject or self.theme or f"Vidéo n° {self.pk}"
+
+    @property
+    def render_progress_percent(self):
+        return int((self.render_progress or 0) * 100)
 
     @property
     def is_editable(self):
@@ -336,6 +345,7 @@ class Short(models.Model):
         PROPOSED = "proposed", "Proposé"
         ACCEPTED = "accepted", "Retenu"
         REJECTED = "rejected", "Écarté"
+        RENDERING = "rendering", "Rendu en cours"
         RENDERED = "rendered", "Rendu"
 
     video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="shorts")
@@ -347,6 +357,7 @@ class Short(models.Model):
     subtitle_text = models.TextField("texte des sous-titres", blank=True, help_text="Corrigeable avant le rendu.")
     status = models.CharField("statut", max_length=16, choices=Status.choices, default=Status.PROPOSED)
     output = models.FileField("Short rendu", upload_to="shorts/", blank=True, max_length=255)
+    error_message = models.TextField("erreur du dernier rendu", blank=True)
     created_at = models.DateTimeField("créé le", auto_now_add=True)
 
     class Meta:

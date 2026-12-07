@@ -277,8 +277,8 @@ class BoutEnBoutTests(TestCase):
         self.assertContains(page, "Pardonner comme Dieu nous a pardonné")
         self.assertContains(page, "Non classé")
         self.assertContains(page, "surtout de la musique")
-        page = self.client.get(reverse("productions:video_detail", args=[video.pk]))
-        self.assertContains(page, "De quoi parle cette vidéo")
+        page = self.client.get(reverse("productions:video_detail", args=[video.pk]) + "?etape=fiche")
+        self.assertContains(page, "Ce que dit la transcription")
         self.assertContains(page, "Matthieu 18:21-35")
 
         # 3 bis. Shorts. La piste maîtresse viendra de l'alignement des téléphones (étape 0) ;

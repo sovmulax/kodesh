@@ -124,7 +124,7 @@ class ListeningTests(TestCase):
 
         Video.objects.filter(pk=self.video.pk).update(status=Video.Status.TO_VALIDATE)
         self.client.force_login(self.video.created_by)
-        page = self.client.get(f"/videos/{self.video.pk}/")
+        page = self.client.get(f"/videos/{self.video.pk}/?etape=shorts")
         self.assertContains(page, "Proposer des extraits avec l'IA")
 
     def test_speaker_tie_gives_no_guess(self):

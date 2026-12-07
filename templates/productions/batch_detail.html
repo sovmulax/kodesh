@@ -3,8 +3,11 @@
 {% block title %}{{ batch }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>{{ batch }}</h1>
-  <span class="muted">Modèle : {{ batch.template }} · déposé par {{ batch.created_by.get_full_name|default:batch.created_by.username }}</span>
+  <div>
+    <p class="breadcrumb"><a href="{% url 'productions:dashboard' %}">Accueil</a> / Dépôt</p>
+    <h1>{{ batch }}</h1>
+    <p class="meta"><span>Modèle « {{ batch.template }} »</span><span>déposé par {{ batch.created_by.get_full_name|default:batch.created_by.username }}</span><span>{{ batch.created_at|date:"j F Y à H:i" }}</span></p>
+  </div>
 </div>
 
 {% partialdef move %}
@@ -60,15 +63,20 @@
     <pre class="error">{{ batch.error_message }}</pre>
   {% else %}
     <p class="small muted">{{ videos|length }} vidéo{{ videos|length|pluralize }} : les fichiers ont été regroupés par culte d'après leurs dates et leurs transcriptions. Si un fichier n'est pas dans la bonne vidéo, changez-le de vidéo dans la liste des fichiers ci-dessous.</p>
-    <ul class="list">
+    <div class="batch-videos">
       {% for video in videos %}
-      <li><a href="{% url 'productions:video_detail' video.pk %}">n° {{ video.pk }} · {{ video }}</a>
+      <a class="batch-video" href="{% url 'productions:video_detail' video.pk %}">
+        <span class="batch-video-num">{{ forloop.counter }}</span>
+        <span class="batch-video-text">
+          <strong>{{ video }}</strong>
+          <span class="small muted">{% if video.event_date %}Culte du {{ video.event_date|date:"j/m/Y" }} · {% endif %}{{ video.files|length }} fichier{{ video.files|length|pluralize }} : {% for source in video.files %}{{ source.original_name }}{% if not forloop.last %}, {% endif %}{% empty %}aucun{% endfor %}</span>
+          {% if video.theme %}<span class="small">Thème : {{ video.theme }}</span>{% endif %}
+        </span>
         <span class="badge badge-{{ video.status }}">{{ video.get_status_display }}</span>
-        {% if video.event_date %}<span class="small muted">· culte du {{ video.event_date|date:"j/m/Y" }}</span>{% endif %}
-        {% if video.theme %}<div class="small muted">Thème : {{ video.theme }}</div>{% endif %}
-        <div class="small muted">{{ video.files|length }} fichier{{ video.files|length|pluralize }} : {% for source in video.files %}{{ source.original_name }}{% if not forloop.last %}, {% endif %}{% empty %}aucun{% endfor %}</div></li>
+        {% include "includes/icon.html" with name="arrow-right" %}
+      </a>
       {% endfor %}
-    </ul>
+    </div>
     {% if unclassified %}
     <p class="flag small">Non classé{{ unclassified|length|pluralize }} : {% for source in unclassified %}{{ source.original_name }}{% if not forloop.last %}, {% endif %}{% endfor %}. Choisissez leur vidéo dans la liste des fichiers.</p>
     {% endif %}
@@ -123,7 +131,7 @@
     {% endif %}
   </article>
   {% endfor %}
-  <p class="muted small">L'alignement des deux téléphones (ordre exact, trous, meilleure source) arrivera avec l'étape 0, dès que des enregistrements réels seront disponibles.</p>
+  <p class="muted small">L'ordre exact des fichiers et ceux à garder se règlent ensuite sur la page de chaque vidéo, à l'étape « Fichiers ».</p>
 </section>
 </div>
 {% endpartialdef %}

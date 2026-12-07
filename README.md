@@ -35,7 +35,8 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Détection parole/musique, meilleure source automatique | Abandonné : l'équipe choisit les fichiers gardés |
 | Rushes vidéo (MP4, MOV, MKV…) : rendu 1080p avec intro, outro, logo en filigrane, bandeau de l'orateur, coupe du début et de la fin, son normalisé | Fait (bandeau : ffmpeg avec `drawtext`) |
 | Rendu des vidéos issues d'audios : piste maîtresse sur le fond du modèle (image fixe ou vidéo en boucle), forme d'onde animée si le modèle la demande, mêmes intro, outro, logo et bandeau | Fait (environ 13 fois plus rapide que la durée de la vidéo avec une image fixe, 6 fois avec la forme d'onde) |
-| Rendu des Shorts | À faire |
+| Rendu des Shorts retenus : vertical 1080×1920, image entière sur fond flouté, logo, titre, sous-titres synchronisés | Fait (titre et sous-titres : ffmpeg avec `drawtext`) |
+| Interface en parcours : barre latérale, accueil en cartes, vidéo en 5 étapes, page de suivi du rendu, dépôt séparé pour les rushes | Fait |
 
 Un dépôt peut contenir plusieurs cultes : après l'écoute, ses fichiers sont regroupés en autant de vidéos (voir `ai/grouping.py`). Un fichier que rien ne rattache reste « non classé » ; l'équipe le place depuis la page du dépôt. Sur la page de la vidéo, l'équipe range les fichiers dans l'ordre voulu (glisser-déposer ou flèches, avec la forme d'onde de chacun) et décoche ceux à laisser de côté ; la piste maîtresse se construit ensuite d'un clic. Les formes d'onde des fichiers déposés avant cette version se calculent avec `python manage.py formes_d_onde`. Aucune vidéo n'a encore de trou détecté. Le détail de ce qui est fait et de ce qui reste est dans [SUIVI.md](SUIVI.md).
 
@@ -97,7 +98,7 @@ export DJANGO_DEBUG=1 CELERY_TASK_ALWAYS_EAGER=1
 - Les icônes de l'admin sont recolorées avec la palette (`static/css/tokens.css`). Après une mise à jour de Django ou un changement de palette : `python manage.py recolor_admin_icons` (un test signale l'oubli).
 - Pour essayer l'IA, renseignez `OPENROUTER_API_KEY` et `OPENROUTER_DEFAULT_MODEL` (voir `.env.example`).
 - Sans clé, `OPENROUTER_SIMULATION=1` fait répondre une **IA simulée** (`ai/simulation.py`). Les réponses ont la forme de celles d'OpenRouter, avec usage et coût fictif. Le thème, le titre, la description, les tags et les Shorts sont tirés de la transcription, sans modèle de langue : vraisemblables, à ne pas publier tels quels. Rien ne sort de la machine. Pour essayer les erreurs, choisissez dans l'admin un modèle `simulation/erreur-402` (ou 401, 408, 429, 502, 503) ; avec un modèle de secours, il prend le relais comme sur OpenRouter. Hors `DJANGO_DEBUG`, Django avertit au démarrage que l'IA est simulée.
-- **Rendus** : la tâche passe par la file `render`. Un worker local doit l'écouter (`celery -A config worker -Q analysis,ai,render`), sauf avec `CELERY_TASK_ALWAYS_EAGER=1`. Le bandeau de l'orateur demande un ffmpeg avec le filtre `drawtext` (`ffmpeg -filters | grep drawtext`) ; celui de l'image Docker l'a. Sans lui, la vidéo est rendue sans bandeau et l'historique le signale.
+- **Rendus** (vidéos et Shorts) : les tâches passent par la file `render`. Un worker local doit l'écouter (`celery -A config worker -Q analysis,ai,render`), sauf avec `CELERY_TASK_ALWAYS_EAGER=1`. Le bandeau de l'orateur demande un ffmpeg avec le filtre `drawtext` (`ffmpeg -filters | grep drawtext`) ; celui de l'image Docker l'a. Sans lui, la vidéo est rendue sans bandeau et l'historique le signale.
 - `TRANSCRIPTION_ENABLED=0` saute l'écoute des fichiers ; `AI_AUTO_METADATA=0` évite l'appel automatique à l'IA après la transcription (le bouton reste disponible).
 
 Tests :

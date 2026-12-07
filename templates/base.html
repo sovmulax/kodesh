@@ -1,33 +1,56 @@
-{% load static %}<!DOCTYPE html>
+{% load kodesh static %}<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Kodesh{% endblock %} · Kodesh</title>
-  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
+  <link rel="stylesheet" href="{% asset 'css/app.css' %}">
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
 </head>
-<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
-  <header class="topbar">
-    <a class="brand" href="{% url 'productions:dashboard' %}">Kodesh</a>
-    {% if user.is_authenticated %}
-    <nav>
-      <a href="{% url 'productions:dashboard' %}">Tableau de bord</a>
-      {% if perms.productions.add_batch %}<a href="{% url 'productions:batch_create' %}">Nouveau dépôt</a>{% endif %}
-      <a href="{% url 'library:template_list' %}">Modèles</a>
-      {% if perms.accounts.view_user %}<a href="{% url 'accounts:user_list' %}">Utilisateurs</a>{% endif %}
-      {% if user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
-    </nav>
-    <form class="logout" method="post" action="{% url 'logout' %}">
-      {% csrf_token %}
-      <span class="muted">{{ user.get_full_name|default:user.username }} · {{ user.role_label }}</span>
-      <a href="{% url 'accounts:password_change' %}">Mon mot de passe</a>
-      <button type="submit" class="link">Déconnexion</button>
-    </form>
-    {% endif %}
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' class="{% if user.is_authenticated %}with-sidebar{% else %}no-sidebar{% endif %}">
+  {% if user.is_authenticated %}
+  {% with view=request.resolver_match.url_name %}
+  <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-hidden="true">
+  <header class="mobilebar">
+    <label for="nav-toggle" class="mobilebar-menu" aria-label="Ouvrir le menu">{% include "includes/icon.html" with name="menu" %}</label>
+    <a class="brand" href="{% url 'productions:dashboard' %}"><span class="brand-mark">K</span>Kodesh</a>
   </header>
-  <main>
+  <aside class="sidebar" aria-label="Navigation principale">
+    <a class="brand" href="{% url 'productions:dashboard' %}"><span class="brand-mark">K</span><span>Kodesh<small>Studio des cultes</small></span></a>
+    <nav>
+      <p class="sidebar-group">Production</p>
+      <a href="{% url 'productions:dashboard' %}"{% if view == "dashboard" or view == "video_detail" or view == "batch_detail" or view == "video_render" or view == "video_preview" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="home" %}Accueil</a>
+      {% if perms.productions.add_batch %}
+      <a href="{% url 'productions:batch_create' %}"{% if view == "batch_create" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="mic" %}Déposer des audios</a>
+      <a href="{% url 'productions:batch_create_rushes' %}"{% if view == "batch_create_rushes" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="film" %}Déposer des rushes</a>
+      {% endif %}
+      <p class="sidebar-group">Bibliothèque</p>
+      <a href="{% url 'library:template_list' %}"{% if view == "template_list" or view == "template_preview" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="layers" %}Modèles</a>
+      {% if perms.accounts.view_user or user.is_staff %}
+      <p class="sidebar-group">Administration</p>
+      {% if perms.accounts.view_user %}<a href="{% url 'accounts:user_list' %}"{% if view == "user_list" or view == "user_create" or view == "user_update" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="users" %}Utilisateurs</a>{% endif %}
+      {% if user.is_staff %}<a href="{% url 'admin:index' %}">{% include "includes/icon.html" with name="settings" %}Réglages avancés</a>{% endif %}
+      {% endif %}
+    </nav>
+    <div class="sidebar-user">
+      <span class="avatar" aria-hidden="true">{{ user.get_full_name|default:user.username|slice:":1"|upper }}</span>
+      <div class="sidebar-user-text">
+        <strong>{{ user.get_full_name|default:user.username }}</strong>
+        <span>{{ user.role_label }}</span>
+      </div>
+      <div class="sidebar-user-actions">
+        <a href="{% url 'accounts:password_change' %}" title="Mon mot de passe" aria-label="Mon mot de passe">{% include "includes/icon.html" with name="key" %}</a>
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}<button type="submit" class="icon-button" title="Déconnexion" aria-label="Déconnexion">{% include "includes/icon.html" with name="logout" %}</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+  <label for="nav-toggle" class="nav-scrim" aria-hidden="true"></label>
+  {% endwith %}
+  {% endif %}
+  <main class="{% block main_class %}{% endblock %}">
     {% if messages %}
     <ul class="messages">
       {% for message in messages %}<li class="message {{ message.tags }}">{{ message }}</li>{% endfor %}

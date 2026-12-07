@@ -1,37 +1,54 @@
 {% extends "base.html" %}
-{% load static %}
-{% block title %}Nouveau dépôt{% endblock %}
+{% load kodesh static %}
+{% block title %}{% if mode == "rushes" %}Déposer des rushes{% else %}Déposer des audios{% endif %}{% endblock %}
 {% block content %}
-<section class="card narrow">
-  <h1>Déposer des audios</h1>
-  <p class="muted">Déposez ensemble tous les fichiers d'un culte, des deux téléphones, dans n'importe quel ordre : l'outil les remet en ordre.</p>
-  <form method="post" enctype="multipart/form-data" data-upload-progress>
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    {% for field in form %}{% if field.name != "transcription_engine" %}
-    <p>
-      {{ field.errors }}
-      {{ field.label_tag }} {{ field }}
-      {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
-    </p>
-    {% endif %}{% endfor %}
+<div class="upload-page">
+  <div class="page-head">
+    <div>
+      <h1>{% if mode == "rushes" %}Déposer des rushes{% else %}Déposer des audios{% endif %}</h1>
+      <p class="muted">{% if mode == "rushes" %}Les fichiers filmés d'un culte : Kodesh les transcrit, rédige la fiche YouTube, puis les met bout à bout avec l'intro, l'outro, le logo et le bandeau de l'orateur.{% else %}Tous les fichiers d'un culte, des deux téléphones, dans n'importe quel ordre : Kodesh les remet en ordre, les transcrit et prépare la vidéo sur le fond du modèle.{% endif %}</p>
+    </div>
+  </div>
 
-    {% if form.engine_choices %}
-    <fieldset class="choices">
-      <legend>Transcription</legend>
-      {{ form.transcription_engine.errors }}
-      {% for radio, help in form.engine_choices %}
-      <label class="choice">
-        {{ radio.tag }}
-        <span><strong>{{ radio.choice_label }}</strong><span class="small muted">{{ help }}</span></span>
-      </label>
-      {% endfor %}
-    </fieldset>
-    {% endif %}
+  <nav class="mode-switch" aria-label="Type de fichiers">
+    <a href="{% url 'productions:batch_create' %}"{% if mode != "rushes" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="mic" %}<span><strong>Audios</strong><small>Enregistrements des téléphones</small></span></a>
+    <a href="{% url 'productions:batch_create_rushes' %}"{% if mode == "rushes" %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="film" %}<span><strong>Rushes vidéo</strong><small>Fichiers filmés à assembler</small></span></a>
+  </nav>
 
-    <button type="submit">Déposer et analyser</button>
-  </form>
-</section>
+  <section class="card">
+    <form method="post" enctype="multipart/form-data" data-upload-progress>
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      <div class="dropzone{% if form.files.errors %} has-error{% endif %}">
+        <span class="dropzone-icon">{% include "includes/icon.html" with name="upload" %}</span>
+        <label for="{{ form.files.id_for_label }}">{{ form.files.label }}</label>
+        <span class="helptext">{{ form.files.help_text }}</span>
+        {{ form.files }}
+        <span class="small muted" data-file-summary></span>
+        {{ form.files.errors }}
+      </div>
+      <div class="form-grid">
+        <div class="field{% if form.template.errors %} has-error{% endif %}">{{ form.template.label_tag }} {{ form.template }}{{ form.template.errors }}</div>
+        <div class="field{% if form.label.errors %} has-error{% endif %}">{{ form.label.label_tag }} {{ form.label }}{{ form.label.errors }}</div>
+      </div>
+
+      {% if form.engine_choices %}
+      <fieldset class="choices">
+        <legend>Transcription</legend>
+        {{ form.transcription_engine.errors }}
+        {% for radio, help in form.engine_choices %}
+        <label class="choice">
+          {{ radio.tag }}
+          <span><strong>{{ radio.choice_label }}</strong><span class="small muted">{{ help }}</span></span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+
+      <button type="submit" class="button-large">{% include "includes/icon.html" with name="upload" %}Déposer et analyser</button>
+    </form>
+  </section>
+</div>
 
 <div class="upload-overlay" hidden>
   <section class="card narrow waiting">
@@ -41,5 +58,5 @@
     <p class="small muted">Gardez cette page ouverte jusqu'à la fin de l'envoi. L'analyse commence aussitôt après.</p>
   </section>
 </div>
-<script src="{% static 'js/upload.js' %}" defer></script>
+<script src="{% asset 'js/upload.js' %}" defer></script>
 {% endblock %}

@@ -358,15 +358,35 @@ def plan_for(video, sources, workdir):
     return plan
 
 
-def render(video, sources, output_path, *, workdir):
-    """Rend la vidéo dans `output_path` (MP4 H.264/AAC, 1080p)."""
+# Part de chaque étape dans la barre d'avancement (l'encodage est de loin le plus long).
+STEPS = {
+    "measure": (0.0, 0.05, "Préparation du son : mesure du volume"),
+    "normalize": (0.05, 0.10, "Préparation du son : réglage du volume"),
+    "encode": (0.10, 1.0, "Assemblage et encodage de la vidéo"),
+}
+
+
+def render(video, sources, output_path, *, workdir, on_progress=None):
+    """Rend la vidéo dans `output_path` (MP4 H.264/AAC, 1080p).
+
+    `on_progress(fraction, message)` suit l'avancement d'ensemble, de 0 à 1.
+    """
     workdir = Path(workdir)
     plan = plan_for(video, sources, workdir)
     template = video.template
+
+    def report(name, fraction):
+        if on_progress:
+            low, high, message = STEPS[name]
+            on_progress(low + (high - low) * fraction, message)
+
     try:
+        report("measure", 0)
         master.build(plan.sources, plan.audio_path, target_lufs=template.target_lufs,
-                     true_peak_db=template.true_peak_db, timeout=TIMEOUT)
-        master.run_ffmpeg(command(plan, output_path), TIMEOUT)
+                     true_peak_db=template.true_peak_db, timeout=TIMEOUT, on_progress=report)
+        report("encode", 0)
+        master.run_ffmpeg(command(plan, output_path), TIMEOUT, duration=plan.length,
+                          on_progress=(lambda fraction: report("encode", fraction)) if on_progress else None)
     except master.MasterError as exc:
         raise RenderError(str(exc)) from exc
     return RenderResult(duration_seconds=plan.length, picture=_picture(plan), notes=tuple(plan.notes))

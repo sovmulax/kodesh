@@ -3,18 +3,18 @@
 :root {
   color-scheme: light;
 
-  --k-bg: #f6f5f2;
+  --k-bg: #f4f6f9;
   --k-card: #ffffff;
-  --k-text: #1f2328;
-  --k-text-medium: #3d4148;
-  --k-muted: #6b6f76;
-  --k-line: #e2e0db;
-  --k-border: #d6d3cc;
+  --k-text: #16202e;
+  --k-text-medium: #3a4556;
+  --k-muted: #667085;
+  --k-line: #e3e7ee;
+  --k-border: #cfd6e0;
 
-  --k-accent: #2f5d8a;
-  --k-accent-dark: #244a6e;
-  --k-accent-soft: #e3edf7;
-  --k-accent-hover-soft: #eef3f8;
+  --k-accent: #0b5aa8;
+  --k-accent-dark: #08447f;
+  --k-accent-soft: #e2eefb;
+  --k-accent-hover-soft: #f0f6fd;
 
   --k-ok: #2e7d4f;
   --k-ok-soft: #e2f3e8;
@@ -23,7 +23,21 @@
   --k-danger: #b3261e;
   --k-danger-dark: #8f1e18;
   --k-danger-soft: #fbe4e2;
-  --k-neutral-soft: #eceae5;
+  --k-neutral-soft: #edf0f4;
+
+  /* Couleurs du logo de l'église : bleu ciel et or */
+  --k-sky: #27aae1;
+  --k-gold: #f5a800;
+  --k-gold-soft: #fff4d6;
+
+  /* Barre latérale */
+  --k-sidebar: #0c2340;
+  --k-sidebar-text: #c9d6e8;
+  --k-sidebar-muted: #7f95b3;
+  --k-sidebar-hover: #15325a;
+  --k-sidebar-active: #1b4275;
+  --k-shadow: 0 1px 2px rgba(16, 32, 56, .06), 0 4px 16px rgba(16, 32, 56, .05);
+  --k-shadow-lift: 0 2px 4px rgba(16, 32, 56, .08), 0 12px 28px rgba(16, 32, 56, .1);
 
   /* Journal en direct de l'analyse (console sombre) */
   --k-console-bg: #1d2126;
@@ -35,7 +49,7 @@
   --k-console-danger: #f29b94;
   --k-console-accent: #7fb0e0;
 
-  --k-radius: 10px;
-  --k-radius-sm: 8px;
+  --k-radius: 14px;
+  --k-radius-sm: 9px;
   --k-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }

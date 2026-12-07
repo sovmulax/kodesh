@@ -1,3 +1,4 @@
+import datetime
 import mimetypes
 import re
 from pathlib import Path
@@ -10,6 +11,7 @@ from django.core.exceptions import PermissionDenied, SuspiciousFileOperation
 from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils._os import safe_join
@@ -19,21 +21,22 @@ from ai import grouping, listening
 from ai import services as ai_services
 from ai import tasks as ai_tasks
 from ai.models import AITask
-from library.preview import preview_context
+from library.preview import media_type, preview_context
 from processing import render as rendering
-from processing.tasks import analyze_batch, build_master_audio, render_video
+from processing.tasks import analyze_batch, build_master_audio, render_short, render_video
 
-from . import journal, workflow
-from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm
+from . import journal, steps, workflow
+from .forms import BatchUploadForm, PublishForm, SendBackForm, VideoInfoForm, VideoTrimForm
 from .models import Batch, Gap, Short, SourceFile, Video, VideoEvent
 
+# Sections de l'accueil, dans l'ordre du parcours ; les sections vides ne sont pas affichées.
 DASHBOARD_COLUMNS = [
-    (Video.Status.TO_VALIDATE, "Les trous et l'ordre sont à vérifier."),
     (Video.Status.SENT_BACK, "L'administrateur a demandé des corrections."),
-    (Video.Status.TO_APPROVE, "En attente de relecture par un administrateur."),
-    (Video.Status.APPROVED, "Prêtes à être mises en ligne dans YouTube Studio."),
+    (Video.Status.TO_VALIDATE, "À préparer : fichiers, fiche YouTube, puis rendu."),
     (Video.Status.ANALYZING, ""),
     (Video.Status.RENDERING, ""),
+    (Video.Status.TO_APPROVE, "En attente de relecture par un administrateur."),
+    (Video.Status.APPROVED, "Prêtes à être mises en ligne dans YouTube Studio."),
     (Video.Status.ERROR, ""),
 ]
 
@@ -44,29 +47,52 @@ def _is_htmx(request):
 
 @login_required
 def dashboard(request):
-    videos = Video.objects.select_related("template", "speaker").exclude(status=Video.Status.PUBLISHED)
+    videos = list(Video.objects.select_related("template__background", "template__logo", "speaker")
+                  .exclude(status=Video.Status.PUBLISHED))
     by_status = {}
     for video in videos:
+        _decorate_card(video)
         by_status.setdefault(video.status, []).append(video)
     columns = [
         {"status": status, "label": Video.Status(status).label, "help": help_text, "videos": by_status.get(status, [])}
         for status, help_text in DASHBOARD_COLUMNS
-        if by_status.get(status) or help_text
+        if by_status.get(status)
     ]
+    tiles = [
+        {"status": status, "label": label, "count": len(by_status.get(status, [])), "anchor": f"section-{status}"}
+        for status, label in [(Video.Status.TO_VALIDATE, "À préparer"), (Video.Status.RENDERING, "En rendu"),
+                              (Video.Status.TO_APPROVE, "À approuver"), (Video.Status.APPROVED, "À publier")]
+    ]
+    batches = [b for b in Batch.objects.exclude(status=Batch.Status.ANALYZED).select_related("template")[:10]]
+    for batch in batches:
+        batch.progress = journal.overall_progress(batch)
     context = {
         "columns": columns,
-        "batches": Batch.objects.exclude(status=Batch.Status.ANALYZED).select_related("template")[:10],
+        "tiles": tiles,
+        "batches": batches,
         "published": Video.objects.filter(status=Video.Status.PUBLISHED).order_by("-updated_at")[:10],
     }
     return render(request, "productions/dashboard.html", context)
 
 
+def _decorate_card(video):
+    """Ce qu'affiche la carte d'une vidéo : vignette, prochaine action, avancement du parcours."""
+    template = video.template
+    media = media_type(template.background)
+    video.thumb_image = template.background.file.url if media == "image" else ""
+    video.thumb_video = template.background.file.url if media == "video" else ""
+    video.thumb_logo = template.logo.file.url if template.logo and template.logo.file else ""
+    video.next_action, video.next_step = steps.next_action(video)
+    video.journey = [i < steps.journey_progress(video) for i in range(len(steps.ORDER))]
+
+
 @login_required
 @permission_required("productions.add_batch", raise_exception=True)
-def batch_create(request):
+def batch_create(request, mode=BatchUploadForm.AUDIO):
     fast = ai_services.is_ready(AITask.Key.TRANSCRIPTION)
     initial = {"transcription_engine": request.session.get("transcription_engine", Batch.TranscriptionEngine.LOCAL)}
-    form = BatchUploadForm(request.POST or None, request.FILES or None, fast_transcription=fast, initial=initial)
+    form = BatchUploadForm(request.POST or None, request.FILES or None, fast_transcription=fast, initial=initial,
+                           mode=mode)
     if request.method == "POST" and form.is_valid():
         engine = form.chosen_engine
         with transaction.atomic():
@@ -88,7 +114,7 @@ def batch_create(request):
             request.session["transcription_engine"] = engine
         messages.success(request, f"{batch.sources.count()} fichier(s) déposé(s). L'analyse démarre.")
         return redirect("productions:batch_detail", pk=batch.pk)
-    return render(request, "productions/batch_form.html", {"form": form})
+    return render(request, "productions/batch_form.html", {"form": form, "mode": mode})
 
 
 @login_required
@@ -156,6 +182,7 @@ def _video_context(request, video, **extra):
     context = {
         "video": video,
         "form": VideoInfoForm(instance=video),
+        "trim_form": VideoTrimForm(instance=video),
         "gaps": video.gaps.select_related("covered_by", "decided_by"),
         "shorts": video.shorts.all(),
         "events": video.events.select_related("user")[:30],
@@ -170,10 +197,65 @@ def _video_context(request, video, **extra):
         "ai_simulated": settings.OPENROUTER_SIMULATION,
         "retryable_events": _retryable_events(video),
         "order": _order_rows(video),
-        "render_kind": rendering.kind_of(listening.kept_sources(video)),
     }
+    forced_step = extra.pop("step", None)
+    kept = listening.kept_sources(video)
+    context["render_kind"] = rendering.kind_of(kept)
+    context["can_render"] = _can_render_shorts(user, video, context["render_kind"])
+    shorts = list(context["shorts"])
+    journey = steps.video_steps(video, kept=len(kept), pending_gaps=context["pending_gaps"],
+                                is_rush=context["render_kind"] == rendering.RUSH, shorts=shorts,
+                                active=forced_step or request.GET.get("etape"))
+    index = next(i for i, step in enumerate(journey) if step.active)
+    context.update(
+        shorts=shorts,
+        shorts_to_render=sum(1 for short in shorts if short.status == Short.Status.ACCEPTED and not short.output),
+        steps=journey,
+        step=journey[index].key,
+        previous_step=journey[index - 1] if index > 0 else None,
+        next_step=journey[index + 1] if index + 1 < len(journey) else None,
+        next_action=steps.next_action(video, journey),
+        publish_track=_publish_track(video),
+        send_back_comment=_send_back_comment(video),
+        thumb_image=video.template.background.file.url if media_type(video.template.background) == "image" else "",
+    )
     context.update(extra)
     return context
+
+
+PUBLISH_TRACK = [
+    (Video.Status.RENDERING, "Rendu"),
+    (Video.Status.TO_APPROVE, "À approuver"),
+    (Video.Status.APPROVED, "Approuvée"),
+    (Video.Status.PUBLISHED, "Publiée"),
+]
+
+
+def _publish_track(video):
+    statuses = [status for status, _label in PUBLISH_TRACK]
+    reached = statuses.index(video.status) if video.status in statuses else (0 if video.output else -1)
+    if video.status in (Video.Status.TO_VALIDATE, Video.Status.SENT_BACK) and video.output:
+        reached = 1  # rendue, à (re)soumettre
+    track = []
+    for i, (status, label) in enumerate(PUBLISH_TRACK):
+        current = i == reached and video.status != Video.Status.PUBLISHED
+        state = "done" if i < reached or video.status == Video.Status.PUBLISHED else "current" if current else "todo"
+        track.append({"label": label, "state": state})
+    return track
+
+
+def _send_back_comment(video):
+    if video.status != Video.Status.SENT_BACK:
+        return ""
+    event = video.events.filter(action=VideoEvent.Action.SENT_BACK).order_by("-created_at", "-pk").first()
+    return event.comment if event else ""
+
+
+def _to_video(request, video_id, step=None):
+    """Retour à la page de la vidéo, sur l'étape d'où venait le formulaire."""
+    step = step or request.POST.get("etape") or request.GET.get("etape")
+    url = reverse("productions:video_detail", args=[video_id])
+    return redirect(f"{url}?etape={step}" if step in steps.LABELS else url)
 
 
 @login_required
@@ -190,15 +272,17 @@ def video_update(request, pk):
         raise PermissionDenied
     if not video.is_editable:
         messages.error(request, "Cette vidéo n'est plus modifiable.")
-        return redirect("productions:video_detail", pk=video.pk)
-    form = VideoInfoForm(request.POST, instance=video)
+        return _to_video(request, video.pk)
+    trim = request.POST.get("partie") == "coupe"
+    form = (VideoTrimForm if trim else VideoInfoForm)(request.POST, instance=video)
     if form.is_valid():
         form.save()
         if form.changed_data:
             workflow.log(video, VideoEvent.Action.EDITED, user=request.user, comment=", ".join(form.changed_data))
-        messages.success(request, "Informations enregistrées.")
-        return redirect("productions:video_detail", pk=video.pk)
-    return render(request, "productions/video_detail.html", _video_context(request, video, form=form), status=400)
+        messages.success(request, "Coupe enregistrée." if trim else "Informations enregistrées.")
+        return _to_video(request, video.pk, steps.RENDER if trim else None)
+    extra = {"trim_form": form, "step": steps.RENDER} if trim else {"form": form, "step": steps.SHEET}
+    return render(request, "productions/video_detail.html", _video_context(request, video, **extra), status=400)
 
 
 @login_required
@@ -226,7 +310,7 @@ def gap_decide(request, pk):
         return HttpResponse(html)
     if error:
         messages.error(request, error)
-    return redirect("productions:video_detail", pk=gap.video_id)
+    return _to_video(request, gap.video_id)
 
 
 @login_required
@@ -255,7 +339,7 @@ def video_action(request, pk, action):
             raise Http404
     except workflow.WorkflowError as exc:
         messages.error(request, str(exc))
-    return redirect("productions:video_detail", pk=video.pk)
+    return _to_video(request, video.pk)
 
 
 @login_required
@@ -281,7 +365,7 @@ def video_ai(request, pk, kind):
         user_id = request.user.pk
         transaction.on_commit(lambda: task.delay(video.pk, user_id))
         messages.info(request, "L'IA travaille. Rechargez la page dans une minute ; l'historique indiquera le résultat.")
-    return redirect("productions:video_detail", pk=video.pk)
+    return _to_video(request, video.pk)
 
 
 def _retry_transcription(request, video):
@@ -296,7 +380,7 @@ def _retry_transcription(request, video):
         ai_tasks.retry_transcription(batch)
         messages.info(request, "Transcription relancée pour les fichiers en échec. Suivez l'avancement dans le journal du dépôt.")
         return redirect("productions:batch_detail", pk=batch.pk)
-    return redirect("productions:video_detail", pk=video.pk)
+    return _to_video(request, video.pk)
 
 
 RENDER_REFUSALS = {
@@ -312,20 +396,66 @@ def _start_render(request, video):
         raise PermissionDenied
     if journal.is_working(video.batch):
         messages.error(request, "Le dépôt est encore en cours d'analyse : attendez la fin.")
-        return redirect("productions:video_detail", pk=video.pk)
+        return _to_video(request, video.pk)
     kind = rendering.kind_of(listening.kept_sources(video))
     if kind in RENDER_REFUSALS:
         messages.error(request, RENDER_REFUSALS[kind])
-        return redirect("productions:video_detail", pk=video.pk)
+        return _to_video(request, video.pk)
     try:
         workflow.start_render(video, user=request.user)
     except workflow.WorkflowError as exc:
         messages.error(request, str(exc))
-        return redirect("productions:video_detail", pk=video.pk)
+        return _to_video(request, video.pk)
     transaction.on_commit(lambda: render_video.delay(video.pk))
-    messages.info(request, "Rendu lancé. Il dure à peu près la durée de la vidéo, parfois plus. Une fois fini, "
-                           "la vidéo passe « À approuver » ; en cas d'échec, l'historique l'indique.")
-    return redirect("productions:video_detail", pk=video.pk)
+    return redirect("productions:video_render", pk=video.pk)
+
+
+# Sans nouvelles du rendu depuis ce délai, la page prévient que le worker semble arrêté.
+RENDER_SILENCE = datetime.timedelta(minutes=3)
+
+
+@login_required
+def video_render(request, pk):
+    """Page de suivi du rendu : avancement, étape, temps écoulé et restant ; puis le résultat."""
+    video = get_object_or_404(Video.objects.select_related("template"), pk=pk)
+    context = _render_context(video)
+    if _is_htmx(request):
+        return render(request, "productions/video_render.html#status", context)
+    return render(request, "productions/video_render.html", context)
+
+
+def _render_steps(current, active):
+    """Les étapes du rendu, chacune « faite », « en cours » ou « à venir »."""
+    labels = [message for _low, _high, message in rendering.STEPS.values()]
+    index = labels.index(current) if current in labels else (-1 if active else len(labels))
+    return [{"label": label, "state": "done" if i < index else "active" if i == index else "todo"}
+            for i, label in enumerate(labels)]
+
+
+def _render_context(video):
+    now = timezone.now()
+    rendering = video.status == Video.Status.RENDERING
+    progress = video.render_progress or 0.0
+    elapsed = (now - video.render_started_at).total_seconds() if video.render_started_at else None
+    remaining = None
+    if rendering and elapsed and progress >= 0.12:  # avant, l'estimation n'a pas de sens
+        remaining = elapsed * (1 - progress) / progress
+    silent = bool(rendering and video.render_updated_at and now - video.render_updated_at > RENDER_SILENCE)
+    last_event = video.events.filter(task=VideoEvent.Task.RENDER).order_by("-created_at", "-pk").first()
+    return {
+        "video": video,
+        "rendering": rendering,
+        "percent": int(progress * 100),
+        "step": video.render_step,
+        "elapsed": journal.format_seconds(elapsed) if elapsed is not None else "",
+        "remaining": journal.format_seconds(remaining) if remaining is not None else "",
+        "waiting": rendering and video.render_step == workflow.RENDER_WAITING,
+        "steps": _render_steps(video.render_step, rendering),
+        "silent": silent,
+        "finished": video.status != Video.Status.RENDERING and last_event is not None
+                    and last_event.action == VideoEvent.Action.RENDER_FINISHED,
+        "last_event": last_event,
+    }
 
 
 def _build_master(request, video):
@@ -340,7 +470,7 @@ def _build_master(request, video):
         transaction.on_commit(lambda: build_master_audio.delay(video.pk, user_id))
         messages.info(request, "Construction de la piste maîtresse lancée. Rechargez la page dans quelques minutes : "
                                "l'historique indiquera le résultat.")
-    return redirect("productions:video_detail", pk=video.pk)
+    return _to_video(request, video.pk)
 
 
 @login_required
@@ -363,7 +493,7 @@ def video_order(request, pk):
             notes.append(f"{removed} Short(s) supprimé(s) avec leur fichier")
         detail = f" ({', '.join(notes)})" if notes else ""
         messages.success(request, f"Ordre enregistré{detail}. Construisez la piste maîtresse pour l'écouter.")
-    return redirect("productions:video_detail", pk=video.pk)
+    return _to_video(request, video.pk)
 
 
 def _order_rows(video):
@@ -398,15 +528,80 @@ def short_update(request, pk):
     if not request.user.has_perm("productions.change_short") or not short.video.is_editable:
         raise PermissionDenied
     status = request.POST.get("status")
-    if status in (Short.Status.ACCEPTED, Short.Status.REJECTED, Short.Status.PROPOSED):
-        short.status = status
-    if "subtitle_text" in request.POST:
-        short.subtitle_text = request.POST["subtitle_text"].strip()
-    short.save(update_fields=["status", "subtitle_text"])
-    context = {"short": short, "can_edit": True}
+    if short.status != Short.Status.RENDERING:
+        if status in (Short.Status.ACCEPTED, Short.Status.REJECTED, Short.Status.PROPOSED):
+            # Un Short déjà rendu et de nouveau retenu garde sa vidéo : « Refaire » la remplacera.
+            keep_rendered = status == Short.Status.ACCEPTED and short.status == Short.Status.RENDERED
+            short.status = Short.Status.RENDERED if keep_rendered and short.output else status
+        if "subtitle_text" in request.POST:
+            short.subtitle_text = request.POST["subtitle_text"].strip()
+        short.save(update_fields=["status", "subtitle_text"])
+    return _short_response(request, short)
+
+
+def _can_render_shorts(user, video, kind=None):
+    """Les Shorts retenus se rendent tant que la vidéo n'est pas en analyse, même approuvée."""
+    if not user.has_perm(workflow.EDIT_PERMISSION) or video.status == Video.Status.ANALYZING:
+        return False
+    if kind is None:
+        kind = rendering.kind_of(listening.kept_sources(video))
+    return kind in (rendering.RUSH, rendering.AUDIO)
+
+
+def _short_response(request, short):
+    context = {
+        "short": short,
+        "can_edit": short.video.is_editable and request.user.has_perm("productions.change_short"),
+        "can_render": _can_render_shorts(request.user, short.video),
+    }
     if _is_htmx(request):
         return render(request, "productions/video_detail.html#short", context)
-    return redirect("productions:video_detail", pk=short.video_id)
+    return _to_video(request, short.video_id, steps.SHORTS)
+
+
+@login_required
+def short_state(request, pk):
+    """L'état d'un Short (interrogé pendant son rendu)."""
+    return _short_response(request, get_object_or_404(Short.objects.select_related("video__template"), pk=pk))
+
+
+RENDERABLE_SHORTS = (Short.Status.ACCEPTED, Short.Status.RENDERED)
+
+
+def _queue_short_renders(shorts):
+    pks = [short.pk for short in shorts]
+    Short.objects.filter(pk__in=pks).update(status=Short.Status.RENDERING, error_message="")
+    for pk in pks:
+        transaction.on_commit(lambda pk=pk: render_short.delay(pk))
+    return len(pks)
+
+
+@login_required
+@require_POST
+def short_render(request, pk):
+    short = get_object_or_404(Short.objects.select_related("video__template"), pk=pk)
+    if not _can_render_shorts(request.user, short.video):
+        raise PermissionDenied
+    if short.status in RENDERABLE_SHORTS:
+        _queue_short_renders([short])
+        short.refresh_from_db()
+    return _short_response(request, short)
+
+
+@login_required
+@require_POST
+def shorts_render_all(request, pk):
+    """Rend d'un coup les Shorts retenus qui n'ont pas encore leur vidéo."""
+    video = get_object_or_404(Video, pk=pk)
+    if not _can_render_shorts(request.user, video):
+        raise PermissionDenied
+    count = _queue_short_renders(video.shorts.filter(status=Short.Status.ACCEPTED))
+    if count:
+        messages.success(request, f"{count} Short{'s' if count > 1 else ''} en cours de création. "
+                                  "Chacun prend environ une minute.")
+    else:
+        messages.info(request, "Aucun Short retenu à créer.")
+    return _to_video(request, video.pk, steps.SHORTS)
 
 
 MEDIA_PROXY_HEADER = "X-Kodesh-Proxy"  # posé par deploy/nginx.conf

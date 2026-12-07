@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}
-{% load static %}
+{% load kodesh static %}
 
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title }}{% endblock %}
 
@@ -9,8 +9,8 @@
 {# Chargées dans extrahead, donc après toutes les feuilles de style propres à l'admin. #}
 {% block extrahead %}
 {{ block.super }}
-<link rel="stylesheet" href="{% static 'css/tokens.css' %}">
-<link rel="stylesheet" href="{% static 'css/admin.css' %}">
+<link rel="stylesheet" href="{% asset 'css/tokens.css' %}">
+<link rel="stylesheet" href="{% asset 'css/admin.css' %}">
 {% endblock %}
 
 {% block branding %}

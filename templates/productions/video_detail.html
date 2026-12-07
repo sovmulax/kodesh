@@ -33,226 +33,410 @@
 {% partialdef short %}
 <article class="short short-{{ short.status }}" id="short-{{ short.pk }}">
   <header>
-    <strong>{{ short.title|default:"Sans titre" }}</strong>
-    <span class="muted small">{{ short.start|duration }} → {{ short.end|duration }} ({{ short.duration|floatformat:0 }} s)</span>
+    <span class="short-time">{{ short.start|duration }} → {{ short.end|duration }} · {{ short.duration|floatformat:0 }} s</span>
     <span class="badge badge-short-{{ short.status }}">{{ short.get_status_display }}</span>
   </header>
+  <strong class="short-title">{{ short.title|default:"Sans titre" }}</strong>
   {% if short.reason %}<p class="small muted">{{ short.reason }}</p>{% endif %}
-  {% if can_edit %}
+
+  {% if short.status == "rendering" %}
+  <div class="short-rendering" hx-get="{% url 'productions:short_state' short.pk %}" hx-trigger="every 3s" hx-target="#short-{{ short.pk }}" hx-swap="outerHTML">
+    <span class="spinner small-spinner" aria-hidden="true"></span> Création du Short en cours… (environ une minute)
+  </div>
+  {% elif short.output %}
+  <div class="short-player">
+    <video src="{{ short.output.url }}" controls preload="metadata" playsinline></video>
+    <a class="button secondary small" href="{{ short.output.url }}" download>{% include "includes/icon.html" with name="download" %}Télécharger</a>
+  </div>
+  {% endif %}
+  {% if short.error_message %}<p class="small {% if short.status == 'rendered' %}muted{% else %}error{% endif %}">{% if short.status != "rendered" %}Le rendu a échoué : {% endif %}{{ short.error_message }}</p>{% endif %}
+
+  {% if can_edit and short.status != "rendering" %}
   <form hx-post="{% url 'productions:short_update' short.pk %}" hx-target="#short-{{ short.pk }}" hx-swap="outerHTML">
     <label class="small">Texte des sous-titres (à corriger si besoin)
       <textarea name="subtitle_text" rows="3">{{ short.subtitle_text }}</textarea>
     </label>
     <div class="actions">
-      <button type="submit" name="status" value="accepted">Retenir</button>
-      <button type="submit" name="status" value="rejected" class="secondary">Écarter</button>
+      {% if short.status == "proposed" or short.status == "rejected" %}
+      <button type="submit" name="status" value="accepted">{% include "includes/icon.html" with name="check" %}Retenir</button>
+      {% else %}
+      <button type="submit" name="status" value="accepted" class="secondary">Enregistrer le texte</button>
+      {% endif %}
+      {% if short.status != "rejected" %}<button type="submit" name="status" value="rejected" class="secondary">Écarter</button>{% endif %}
     </div>
   </form>
-  {% else %}
+  {% elif short.status != "rendering" %}
   <p class="small">{{ short.subtitle_text }}</p>
   {% endif %}
+  {% if can_render and short.status == "accepted" or can_render and short.status == "rendered" %}
+  <button class="{% if short.output %}secondary {% endif %}short-render" hx-post="{% url 'productions:short_render' short.pk %}" hx-target="#short-{{ short.pk }}" hx-swap="outerHTML">{% include "includes/icon.html" with name="phone" %}{% if short.output %}Refaire le Short{% else %}Créer le Short{% endif %}</button>
+  {% endif %}
 </article>
+{% endpartialdef %}
+
+{% partialdef step_files %}
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h2>{% if render_kind == "rush" %}Ordre des rushes{% else %}Ordre des fichiers{% endif %}</h2>
+      <p class="small muted">Les fichiers sont mis bout à bout dans cet ordre.{% if can_edit %} Glissez-les (ou utilisez les flèches), décochez ceux à laisser hors de la vidéo, puis enregistrez.{% endif %} Cliquez sur une forme d'onde pour écouter à cet endroit.</p>
+    </div>
+  </div>
+  {% if order %}
+  <form method="post" action="{% url 'productions:video_order' video.pk %}" id="order-form">
+    {% csrf_token %}<input type="hidden" name="etape" value="fichiers">
+    <ol class="order-list" id="order-list">
+      {% for row in order %}{% with source=row.source %}
+      <li class="order-item{% if not row.kept %} order-out{% endif %}"{% if can_edit %} draggable="true"{% endif %} data-id="{{ source.pk }}">
+        <input type="hidden" name="order" value="{{ source.pk }}">
+        <div class="order-head">
+          {% if can_edit %}<span class="order-handle" aria-hidden="true" title="Glisser pour déplacer">⋮⋮</span>{% endif %}
+          <span class="order-rank">{{ forloop.counter }}</span>
+          <strong class="order-name">{{ source.original_name }}</strong>
+          <span class="small muted">{{ source.duration_seconds|duration }}{% if source.name_recorded_at %} · {{ source.name_recorded_at|date:"j/m/Y H:i" }}{% elif source.tag_creation_time %} · {{ source.tag_creation_time|date:"j/m/Y H:i" }}{% elif source.name_received_on %} · reçu le {{ source.name_received_on|date:"j/m/Y" }}{% endif %}{% if source.has_video %} · <span class="badge">rush {{ source.width }}×{{ source.height }}</span>{% endif %}</span>
+          <label class="check small order-keep"><input type="checkbox" name="included" value="{{ source.pk }}"{% if row.kept %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> dans la vidéo</label>
+          {% if can_edit %}
+          <span class="order-move">
+            <button type="button" class="secondary small" data-move="-1" aria-label="Monter {{ source.original_name }}">↑</button>
+            <button type="button" class="secondary small" data-move="1" aria-label="Descendre {{ source.original_name }}">↓</button>
+          </span>
+          {% endif %}
+        </div>
+        {% if source.theme_hints.ecarte %}<p class="flag small">{{ source.theme_hints.ecarte }}</p>{% endif %}
+        <div class="order-wave" style="width: {{ row.width }}%">
+          {% if source.waveform %}<canvas class="wave" data-peaks="{{ source.waveform|join:',' }}" aria-label="Forme d'onde de {{ source.original_name }}"></canvas>
+          {% else %}<span class="small muted">Forme d'onde pas encore calculée.</span>{% endif %}
+        </div>
+        {% if source.has_video %}<video src="{{ source.file.url }}" controls preload="none" class="order-rush"></video>{% else %}<audio src="{{ source.file.url }}" controls preload="none"></audio>{% endif %}
+      </li>
+      {% endwith %}{% endfor %}
+    </ol>
+    {% if can_edit %}<button type="submit">Enregistrer l'ordre</button>{% endif %}
+  </form>
+  {% elif video.status == "analyzing" %}
+  <div class="empty"><span class="spinner small-spinner" aria-hidden="true"></span> Les fichiers sont en cours d'analyse. <a href="{% url 'productions:batch_detail' video.batch_id %}">Suivre l'analyse</a></div>
+  {% else %}
+  <p class="empty">Aucun fichier dans cette vidéo. Rattachez-en depuis le <a href="{% url 'productions:batch_detail' video.batch_id %}">dépôt</a>.</p>
+  {% endif %}
+</section>
+
+{% if render_kind != "rush" %}
+<section class="card">
+  <h2>Piste maîtresse</h2>
+  {% if video.master_audio %}
+  <p class="small">Les fichiers gardés, dans cet ordre, au volume du modèle ({{ video.template.target_lufs|floatformat:"-1" }} LUFS) : c'est le son de la vidéo.</p>
+  <audio src="{{ video.master_audio.url }}" controls preload="none" class="master-audio"></audio>
+  {% else %}
+  <p class="small muted">Pas encore construite. Elle assemble les fichiers gardés dans l'ordre ci-dessus et les ramène au volume du modèle ; écoutez ensuite le résultat ici.</p>
+  {% endif %}
+  {% if can_edit and order %}
+  <form method="post" action="{% url 'productions:video_ai' video.pk 'master' %}" class="inline">
+    {% csrf_token %}<input type="hidden" name="etape" value="fichiers">
+    <button type="submit"{% if video.master_audio %} class="secondary"{% endif %}>{% if video.master_audio %}Reconstruire{% else %}Construire{% endif %} la piste maîtresse</button>
+  </form>
+  {% endif %}
+</section>
+{% else %}
+<section class="card card-note">
+  <p class="small">Le son vient des rushes eux-mêmes : il sera assemblé et mis au volume du modèle ({{ video.template.target_lufs|floatformat:"-1" }} LUFS) au moment du rendu.</p>
+</section>
+{% endif %}
+
+{% if gaps %}
+<section class="card">
+  <h2>Trous</h2>
+  {% partial pending %}
+  {% for gap in gaps %}{% partial gap %}{% endfor %}
+</section>
+{% endif %}
+{% endpartialdef %}
+
+{% partialdef step_sheet %}
+<div class="split">
+  <section class="card">
+    <div class="card-head">
+      <h2>Informations YouTube</h2>
+      {% if can_edit and video.transcript %}
+      <form method="post" action="{% url 'productions:video_ai' video.pk 'metadata' %}">
+        {% csrf_token %}<input type="hidden" name="etape" value="fiche">
+        <button type="submit" class="button-ai">{% include "includes/icon.html" with name="sparkles" %}Rédiger avec l'IA</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if can_edit and ai_simulated and video.transcript %}<p class="callout callout-warn small">IA simulée : les propositions sont tirées de la transcription, sans modèle de langue. À ne pas publier telles quelles.</p>{% endif %}
+    {% if can_edit and not video.transcript %}<p class="small muted">L'IA pourra proposer titre, description et tags une fois la transcription faite.</p>{% endif %}
+    <form method="post" action="{% url 'productions:video_update' video.pk %}" class="form-grid">
+      {% csrf_token %}<input type="hidden" name="etape" value="fiche">
+      {% include "includes/form_fields.html" with form=form %}
+      {% if can_edit %}<div class="form-actions"><button type="submit">Enregistrer</button></div>{% endif %}
+    </form>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <h2>Aperçu sur YouTube</h2>
+      <div class="yt-preview">
+        <div class="youtube-thumb"{% if thumb_image %} style="background-image: url('{{ thumb_image }}')"{% endif %}></div>
+        <p class="youtube-title">{{ video.title|default:"Titre à rédiger" }}</p>
+        <p class="small muted">{{ video.template.youtube_playlist|default:"Sans playlist" }}{% if video.template.youtube_visibility %} · {{ video.template.get_youtube_visibility_display|lower }}{% endif %}</p>
+        <div class="youtube-description small">{{ video.description|default:"La description apparaîtra ici." }}</div>
+        {% if video.tags %}<div class="tags">{% for tag in video.tag_list %}<span class="tag">{{ tag }}</span>{% endfor %}</div>{% endif %}
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Ce que dit la transcription</h2>
+      {% with hints=video.hints %}
+      {% if video.status == "analyzing" %}
+        <p class="muted small"><span class="spinner small-spinner" aria-hidden="true"></span> Transcription et recherche du thème en cours…</p>
+      {% elif not video.transcript %}
+        <p class="muted small">Pas de transcription : le thème n'a pas pu être retrouvé automatiquement.</p>
+      {% endif %}
+      {% if video.transcript or video.theme %}
+      <dl class="hints">
+        <dt>Thème</dt><dd>{% if video.theme %}<strong>{{ video.theme }}</strong>{% else %}<span class="muted">non trouvé</span>{% endif %}</dd>
+        {% if hints.announced_theme and hints.announced_theme != video.theme %}<dt>Annoncé</dt><dd>« {{ hints.announced_theme }} »</dd>{% endif %}
+        <dt>Références</dt><dd>{{ video.bible_references|default:"—" }}</dd>
+        {% if hints.keywords %}<dt>Mots clés</dt><dd>{{ hints.keywords|join:", " }}</dd>{% endif %}
+      </dl>
+      <p class="muted small">Retrouvés dans la transcription des fichiers retenus{% if video.ai_usages.exists %}, puis précisés par l'IA{% endif %}. Corrigez-les dans le formulaire si besoin.</p>
+      {% endif %}
+      {% if video.transcript %}
+      <details><summary class="small">Lire la transcription ({{ hints.word_count }} mots)</summary><div class="transcript small">{{ video.transcript }}</div></details>
+      {% endif %}
+      {% endwith %}
+    </section>
+  </div>
+</div>
+{% endpartialdef %}
+
+{% partialdef step_render %}
+{% if video.status == "rendering" %}
+<section class="card render-banner">
+  <span class="spinner" aria-hidden="true"></span>
+  <div><strong>Rendu en cours · {{ video.render_progress_percent }} %</strong><p class="small muted">{{ video.render_step }}</p></div>
+  <a class="button" href="{% url 'productions:video_render' video.pk %}">Suivre le rendu ({{ video.render_progress_percent }} %)</a>
+</section>
+{% endif %}
+
+{% if video.output and video.status != "rendering" %}
+<section class="card">
+  <div class="card-head">
+    <h2>Vidéo rendue</h2>
+    <a class="button secondary" href="{{ video.output.url }}" download>{% include "includes/icon.html" with name="download" %}Télécharger</a>
+  </div>
+  <video src="{{ video.output.url }}" controls preload="metadata" class="rendered"></video>
+</section>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h2>Déroulé de la vidéo</h2>
+      <p class="small muted">MP4 1080p, d'après le modèle « {{ video.template }} ». <a href="{% url 'productions:video_preview' video.pk %}">Voir l'aperçu détaillé</a></p>
+    </div>
+  </div>
+  <ol class="flow">
+    <li class="flow-step{% if not video.template.intro %} flow-missing{% endif %}"><small>Intro</small><strong>{{ video.template.intro.name|default:"aucune" }}</strong></li>
+    <li class="flow-step flow-main"><small>Contenu</small><strong>{% if render_kind == "rush" %}Rushes bout à bout{% elif render_kind == "audio" %}Piste maîtresse sur {{ video.template.get_visual_style_display|lower }}{% else %}—{% endif %}</strong><span class="small muted">logo{% if video.speaker %}, bandeau « {{ video.speaker }} »{% endif %}</span></li>
+    <li class="flow-step{% if not video.template.outro %} flow-missing{% endif %}"><small>Outro</small><strong>{{ video.template.outro.name|default:"aucune" }}</strong></li>
+  </ol>
+
+  <form method="post" action="{% url 'productions:video_update' video.pk %}" class="trim-form">
+    {% csrf_token %}<input type="hidden" name="etape" value="rendu"><input type="hidden" name="partie" value="coupe">
+    {% include "includes/form_fields.html" with form=trim_form %}
+    {% if can_edit %}<button type="submit" class="secondary">Enregistrer la coupe</button>{% endif %}
+  </form>
+
+  <div class="render-launch">
+  {% if video.status == "to_validate" or video.status == "sent_back" %}
+    {% if gaps %}{% partial pending %}{% endif %}
+    {% if render_kind == "rush" or render_kind == "audio" %}
+      {% if can_edit %}
+      <form method="post" action="{% url 'productions:video_action' video.pk 'render' %}">
+        {% csrf_token %}<button type="submit" class="button-large"{% if pending_gaps %} disabled{% endif %}>{% include "includes/icon.html" with name="play" %}{% if video.output %}Relancer le rendu{% else %}Lancer le rendu{% endif %}</button>
+      </form>
+      <p class="small muted">MP4 1080p : intro, {% if render_kind == "rush" %}rushes bout à bout{% else %}piste maîtresse sur le fond du modèle ({{ video.template.get_visual_style_display|lower }}){% endif %}, logo, bandeau de l'orateur, outro. Les coupes du début et de la fin sont appliquées.</p>
+      {% endif %}
+    {% elif render_kind == "mixed" %}
+      <button disabled class="button-large">Lancer le rendu</button>
+      <p class="small muted">Cette vidéo mêle des rushes et des audios : décochez les audios à l'étape « Fichiers ».</p>
+    {% else %}
+      <button disabled class="button-large">Lancer le rendu</button>
+      <p class="small muted">Aucun fichier n'est gardé dans la vidéo.</p>
+    {% endif %}
+  {% elif video.status == "analyzing" %}
+    <p class="small muted">Le rendu sera possible une fois l'analyse terminée.</p>
+  {% elif video.status != "rendering" %}
+    <p class="small muted">La vidéo n'est plus modifiable ({{ video.get_status_display|lower }}).</p>
+  {% endif %}
+  </div>
+</section>
+{% endpartialdef %}
+
+{% partialdef step_shorts %}
+<section class="card">
+  <div class="card-head">
+    <div>
+      <h2>Shorts</h2>
+      <p class="small muted">Des extraits verticaux de {{ video.template.shorts_duration_min }} à {{ video.template.shorts_duration_max }} s, proposés par l'IA. Retenez ceux à publier et corrigez leur texte.</p>
+    </div>
+    <div class="actions">
+    {% if can_render and shorts_to_render %}
+    <form method="post" action="{% url 'productions:shorts_render_all' video.pk %}">
+      {% csrf_token %}<button type="submit">{% include "includes/icon.html" with name="phone" %}Créer les {{ shorts_to_render }} Short{{ shorts_to_render|pluralize }} retenu{{ shorts_to_render|pluralize }}</button>
+    </form>
+    {% endif %}
+    {% if can_edit and video.transcript_segments %}
+    <form method="post" action="{% url 'productions:video_ai' video.pk 'shorts' %}">
+      {% csrf_token %}<input type="hidden" name="etape" value="shorts">
+      <button type="submit" class="button-ai">{% include "includes/icon.html" with name="sparkles" %}{% if shorts %}Proposer d'autres extraits{% else %}Proposer des extraits avec l'IA{% endif %}</button>
+    </form>
+    {% endif %}
+    </div>
+  </div>
+  <p class="small muted">Chaque Short est une vidéo verticale 1080×1920 : l'image de la vidéo entière au centre, sur la même image floutée, avec le logo, le titre du Short et les sous-titres.</p>
+  {% if shorts %}
+  <div class="short-grid">
+    {% for short in shorts %}{% partial short %}{% endfor %}
+  </div>
+  {% elif not video.transcript_segments %}
+  <p class="empty">Les extraits pourront être proposés une fois la transcription faite.</p>
+  {% else %}
+  <p class="empty">Aucun extrait proposé pour l'instant. Cette étape est facultative.</p>
+  {% endif %}
+</section>
+{% endpartialdef %}
+
+{% partialdef step_publish %}
+<section class="card">
+  <h2>Relecture et publication</h2>
+  <ol class="status-track">
+    {% for s in publish_track %}<li class="status-track-{{ s.state }}"><span aria-hidden="true"></span>{{ s.label }}</li>{% endfor %}
+  </ol>
+
+  {% if video.status == "to_validate" %}
+    <p class="muted">Lancez d'abord le rendu : la vidéo passera ensuite « À approuver ».</p>
+  {% elif video.status == "rendering" %}
+    <p class="muted">Rendu en cours : la vidéo passera « À approuver » une fois prête.</p>
+  {% elif video.status == "analyzing" %}
+    <p class="muted">Les fichiers sont encore en cours d'analyse.</p>
+  {% endif %}
+
+  {% if video.status == "sent_back" %}
+    {% if send_back_comment %}<blockquote class="callout callout-warn"><strong>Corrections demandées</strong><br>{{ send_back_comment|linebreaksbr }}</blockquote>{% endif %}
+    {% if can_resubmit %}
+    <form method="post" action="{% url 'productions:video_action' video.pk 'resubmit' %}">
+      {% csrf_token %}<input type="hidden" name="etape" value="publication"><button type="submit">Renvoyer en approbation</button>
+    </form>
+    <p class="small muted">Ou corrigez la fiche, puis relancez le rendu si l'image ou le son doivent changer.</p>
+    {% endif %}
+  {% endif %}
+
+  {% if can_approve %}
+  <div class="decision">
+    <form method="post" action="{% url 'productions:video_action' video.pk 'approve' %}">
+      {% csrf_token %}<input type="hidden" name="etape" value="publication"><button type="submit" class="button-large">{% include "includes/icon.html" with name="check" %}Approuver</button>
+    </form>
+    <form method="post" action="{% url 'productions:video_action' video.pk 'send_back' %}" class="decision-back">
+      {% csrf_token %}<input type="hidden" name="etape" value="publication">
+      {% include "includes/form_fields.html" with form=send_back_form %}
+      <button type="submit" class="secondary">Renvoyer pour corrections</button>
+    </form>
+  </div>
+  {% elif video.status == "to_approve" %}
+    <p class="callout">En attente de relecture par un administrateur.</p>
+  {% endif %}
+
+  {% if video.output and video.status == "approved" or video.output and video.status == "published" %}
+  <div class="publish-box">
+    <p>La vidéo est approuvée. Téléchargez-la, puis mettez-la en ligne dans YouTube Studio avec la fiche.</p>
+    <a class="button" href="{{ video.output.url }}" download>{% include "includes/icon.html" with name="download" %}Télécharger la vidéo</a>
+    {% if video.template.youtube_playlist or video.template.youtube_visibility %}
+    <p class="small muted">Aide-mémoire YouTube Studio : {% if video.template.youtube_playlist %}playlist « {{ video.template.youtube_playlist }} », {% endif %}visibilité {{ video.template.get_youtube_visibility_display|lower }}.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if can_publish %}
+  <form method="post" action="{% url 'productions:video_action' video.pk 'publish' %}" class="publish-form">
+    {% csrf_token %}<input type="hidden" name="etape" value="publication">
+    {% include "includes/form_fields.html" with form=publish_form %}
+    <button type="submit" class="secondary">{% include "includes/icon.html" with name="send" %}Marquer comme publiée</button>
+  </form>
+  {% endif %}
+  {% if video.youtube_url %}<p><a class="button secondary" href="{{ video.youtube_url }}" target="_blank" rel="noopener">Voir sur YouTube</a></p>{% endif %}
+</section>
 {% endpartialdef %}
 
 {% block content %}
 <div class="page-head">
   <div>
+    <p class="breadcrumb"><a href="{% url 'productions:dashboard' %}">Accueil</a> / <a href="{% url 'productions:batch_detail' video.batch_id %}">{{ video.batch }}</a></p>
     <h1>{{ video }}</h1>
-    <span class="muted">Modèle : {{ video.template }} (<a href="{% url 'productions:video_preview' video.pk %}">aperçu avec cette vidéo</a>) · dépôt : <a href="{% url 'productions:batch_detail' video.batch_id %}">{{ video.batch }}</a></span>
+    <p class="meta">
+      <span class="badge badge-{{ video.status }}">{{ video.get_status_display }}</span>
+      <span>{% if render_kind == "rush" %}{% include "includes/icon.html" with name="film" %}Rushes{% else %}{% include "includes/icon.html" with name="mic" %}Audios{% endif %}</span>
+      <span>Modèle « {{ video.template }} »</span>
+      {% if video.event_date %}<span>{{ video.event_date|date:"j F Y" }}</span>{% endif %}
+      {% if video.speaker %}<span>{{ video.speaker }}</span>{% endif %}
+    </p>
   </div>
-  <span class="badge badge-{{ video.status }} large">{{ video.get_status_display }}</span>
+  <a class="button secondary" href="{% url 'productions:video_preview' video.pk %}">{% include "includes/icon.html" with name="eye" %}Aperçu du modèle</a>
 </div>
 
-{% if video.error_message and video.status != "rendering" %}<p class="error">{% if video.status != "error" %}Le dernier rendu a échoué : {% endif %}{{ video.error_message }}</p>{% endif %}
+{% if video.error_message and video.status != "rendering" %}<p class="callout callout-danger">{% if video.status != "error" %}Le dernier rendu a échoué : {% endif %}{{ video.error_message }}</p>{% endif %}
 
-<div class="grid">
-  <div class="stack">
-    {% if video.output and video.status != "rendering" %}
-    <section class="card">
-      <h2>Vidéo rendue</h2>
-      <video src="{{ video.output.url }}" controls preload="metadata" class="rendered"></video>
-    </section>
-    {% endif %}
-    <section class="card">
-      <h2>De quoi parle cette vidéo</h2>
-      {% with hints=video.hints %}
-      {% if video.status == "analyzing" %}
-        <p class="muted">Transcription des fichiers et recherche du thème en cours…</p>
-      {% elif not video.transcript %}
-        <p class="muted">Pas de transcription : le thème n'a pas pu être retrouvé automatiquement.</p>
-      {% endif %}
-      {% if video.transcript or video.theme %}
-      <dl class="hints">
-        <dt>Thème</dt><dd>{% if video.theme %}<strong>{{ video.theme }}</strong>{% else %}<span class="muted">non trouvé</span>{% endif %}</dd>
-        {% if hints.announced_theme and hints.announced_theme != video.theme %}<dt>Annoncé par l'orateur</dt><dd>« {{ hints.announced_theme }} »</dd>{% endif %}
-        <dt>Références bibliques</dt><dd>{{ video.bible_references|default:"—" }}</dd>
-        {% if hints.keywords %}<dt>Mots qui reviennent</dt><dd>{{ hints.keywords|join:", " }}</dd>{% endif %}
-      </dl>
-      <p class="muted small">Retrouvés dans la transcription des fichiers retenus{% if video.ai_usages.exists %}, puis précisés par l'IA{% endif %}. Corrigez-les dans « Informations YouTube » si besoin.</p>
-      {% endif %}
-      {% if video.transcript %}
-      <details><summary class="small">Transcription ({{ hints.word_count }} mots)</summary><div class="transcript small">{{ video.transcript }}</div></details>
-      {% endif %}
-      {% endwith %}
-    </section>
+<nav class="stepper" aria-label="Étapes de la vidéo">
+  <ol>
+    {% for s in steps %}
+    <li>
+      <a class="stepper-step stepper-{{ s.state }}{% if s.active %} is-active{% endif %}" href="?etape={{ s.key }}"{% if s.active %} aria-current="step"{% endif %}>
+        <span class="stepper-num">{% if s.state == "done" %}✓{% else %}{{ s.number }}{% endif %}</span>
+        <span class="stepper-text"><strong>{{ s.label }}</strong><small>{{ s.summary }}</small></span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+</nav>
 
-    <section class="card">
-      <h2>1. Ordre des audios</h2>
-      {% if order %}
-      <p class="small muted">Les fichiers sont mis bout à bout dans cet ordre.{% if can_edit %} Glissez-les pour changer l'ordre (ou utilisez les flèches), décochez ceux à laisser hors de la vidéo, puis enregistrez.{% endif %} Cliquez sur une forme d'onde pour écouter à cet endroit.</p>
-      <form method="post" action="{% url 'productions:video_order' video.pk %}" id="order-form">
-        {% csrf_token %}
-        <ol class="order-list" id="order-list">
-          {% for row in order %}{% with source=row.source %}
-          <li class="order-item{% if not row.kept %} order-out{% endif %}"{% if can_edit %} draggable="true"{% endif %} data-id="{{ source.pk }}">
-            <input type="hidden" name="order" value="{{ source.pk }}">
-            <div class="order-head">
-              {% if can_edit %}<span class="order-handle" aria-hidden="true" title="Glisser pour déplacer">⋮⋮</span>{% endif %}
-              <span class="order-rank">{{ forloop.counter }}</span>
-              <strong class="order-name">{{ source.original_name }}</strong>
-              <span class="small muted">{{ source.duration_seconds|duration }}{% if source.name_recorded_at %} · {{ source.name_recorded_at|date:"j/m/Y H:i" }}{% elif source.tag_creation_time %} · {{ source.tag_creation_time|date:"j/m/Y H:i" }}{% elif source.name_received_on %} · reçu le {{ source.name_received_on|date:"j/m/Y" }}{% endif %}{% if source.has_video %} · <span class="badge">rush {{ source.width }}×{{ source.height }}</span>{% endif %}</span>
-              <label class="check small order-keep"><input type="checkbox" name="included" value="{{ source.pk }}"{% if row.kept %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> dans la vidéo</label>
-              {% if can_edit %}
-              <span class="order-move">
-                <button type="button" class="secondary small" data-move="-1" aria-label="Monter {{ source.original_name }}">↑</button>
-                <button type="button" class="secondary small" data-move="1" aria-label="Descendre {{ source.original_name }}">↓</button>
-              </span>
-              {% endif %}
-            </div>
-            {% if source.theme_hints.ecarte %}<p class="flag small">{{ source.theme_hints.ecarte }}</p>{% endif %}
-            <div class="order-wave" style="width: {{ row.width }}%">
-              {% if source.waveform %}<canvas class="wave" data-peaks="{{ source.waveform|join:',' }}" aria-label="Forme d'onde de {{ source.original_name }}"></canvas>
-              {% else %}<span class="small muted">Forme d'onde pas encore calculée.</span>{% endif %}
-            </div>
-            <audio src="{{ source.file.url }}" controls preload="none"></audio>
-          </li>
-          {% endwith %}{% endfor %}
-        </ol>
-        {% if can_edit %}<button type="submit">Enregistrer l'ordre</button>{% endif %}
-      </form>
-      {% endif %}
+<div class="video-layout">
+  <div class="step-panel stack">
+    {% if step == "fichiers" %}{% partial step_files %}
+    {% elif step == "fiche" %}{% partial step_sheet %}
+    {% elif step == "rendu" %}{% partial step_render %}
+    {% elif step == "shorts" %}{% partial step_shorts %}
+    {% else %}{% partial step_publish %}{% endif %}
 
-      <h3>Piste maîtresse</h3>
-      {% if video.master_audio %}
-      <p class="small">Les fichiers gardés, dans cet ordre, au volume du modèle ({{ video.template.target_lufs|floatformat:"-1" }} LUFS) : c'est le son de la vidéo.</p>
-      <audio src="{{ video.master_audio.url }}" controls preload="none" class="master-audio"></audio>
-      {% else %}
-      <p class="small muted">Pas encore construite. Elle assemble les fichiers gardés dans l'ordre ci-dessus et les ramène au volume du modèle ; écoutez ensuite le résultat ici.</p>
-      {% endif %}
-      {% if can_edit and order %}
-      <form method="post" action="{% url 'productions:video_ai' video.pk 'master' %}" class="inline">
-        {% csrf_token %}<button type="submit" class="secondary">{% if video.master_audio %}Reconstruire{% else %}Construire{% endif %} la piste maîtresse</button>
-      </form>
-      {% endif %}
-
-      <h3>Trous</h3>
-      {% for gap in gaps %}
-        {% partial gap %}
-      {% empty %}
-        <p class="muted small">Aucun trou détecté.</p>
-      {% endfor %}
-    </section>
-
-    <section class="card">
-      <h2>2. Informations YouTube</h2>
-      {% if can_edit and video.transcript %}
-      <form method="post" action="{% url 'productions:video_ai' video.pk 'metadata' %}" class="inline">
-        {% csrf_token %}<button type="submit" class="secondary">Proposer titre, description et tags avec l'IA</button>
-      </form>
-      {% if ai_simulated %}<p class="small muted">IA simulée : les propositions sont tirées de la transcription, sans modèle de langue. À ne pas publier telles quelles.</p>{% endif %}
-      {% elif can_edit %}
-      <p class="muted small">L'IA pourra proposer titre, description et tags une fois la transcription faite.</p>
-      {% endif %}
-      <form method="post" action="{% url 'productions:video_update' video.pk %}">
-        {% csrf_token %}
-        {{ form.as_p }}
-        {% if can_edit %}<button type="submit">Enregistrer</button>{% endif %}
-      </form>
-      {% if video.template.youtube_playlist or video.template.youtube_visibility %}
-      <p class="small muted">Aide-mémoire YouTube Studio : {% if video.template.youtube_playlist %}playlist « {{ video.template.youtube_playlist }} », {% endif %}visibilité {{ video.template.get_youtube_visibility_display|lower }}.</p>
-      {% endif %}
-    </section>
-
-    <section class="card">
-      <h2>3. Shorts</h2>
-      {% if can_edit and video.transcript_segments %}
-      <form method="post" action="{% url 'productions:video_ai' video.pk 'shorts' %}" class="inline">
-        {% csrf_token %}<button type="submit" class="secondary">Proposer des extraits avec l'IA</button>
-      </form>
-      {% endif %}
-      {% for short in shorts %}
-        {% partial short %}
-      {% empty %}
-        <p class="muted">Aucun extrait proposé pour l'instant.</p>
-      {% endfor %}
-    </section>
+    <nav class="step-nav" aria-label="Étape précédente ou suivante">
+      {% if previous_step %}<a class="button ghost" href="?etape={{ previous_step.key }}">{% include "includes/icon.html" with name="arrow-left" %}{{ previous_step.label }}</a>{% else %}<span></span>{% endif %}
+      {% if next_step %}<a class="button secondary" href="?etape={{ next_step.key }}">Étape suivante : {{ next_step.label }}{% include "includes/icon.html" with name="arrow-right" %}</a>{% endif %}
+    </nav>
   </div>
 
-  <aside class="stack">
-    <section class="card">
-      <h2>Actions</h2>
-      {% if video.status == "to_validate" or video.status == "sent_back" %}
-        {% partial pending %}
-        {% if render_kind == "rush" or render_kind == "audio" %}
-          {% if can_edit %}
-          <form method="post" action="{% url 'productions:video_action' video.pk 'render' %}">
-            {% csrf_token %}<button type="submit"{% if pending_gaps %} disabled{% endif %}>{% if video.output %}Relancer le rendu{% else %}Lancer le rendu{% endif %}</button>
-          </form>
-          <p class="small muted">MP4 1080p : intro, {% if render_kind == "rush" %}rushes bout à bout{% else %}piste maîtresse sur le fond du modèle ({{ video.template.get_visual_style_display|lower }}){% endif %}, logo, bandeau de l'orateur, outro. Les coupes du début et de la fin sont appliquées. Voir l'<a href="{% url 'productions:video_preview' video.pk %}">aperçu</a>.</p>
-          {% endif %}
-        {% elif render_kind == "mixed" %}
-          <button disabled>Lancer le rendu</button>
-          <p class="small muted">Cette vidéo mêle des rushes et des audios : décochez les audios dans « Ordre des audios ».</p>
-        {% else %}
-          <button disabled>Lancer le rendu</button>
-          <p class="small muted">Aucun fichier n'est gardé dans la vidéo.</p>
-        {% endif %}
-      {% elif video.status == "rendering" %}
-        <p class="small">Rendu en cours. Rechargez la page plus tard : la vidéo passera « À approuver ».</p>
-      {% endif %}
-      {% if can_resubmit %}
-      <form method="post" action="{% url 'productions:video_action' video.pk 'resubmit' %}">
-        {% csrf_token %}<button type="submit">Renvoyer en approbation</button>
-      </form>
-      {% endif %}
-      {% if can_approve %}
-      <form method="post" action="{% url 'productions:video_action' video.pk 'approve' %}">
-        {% csrf_token %}<button type="submit">Approuver</button>
-      </form>
-      <form method="post" action="{% url 'productions:video_action' video.pk 'send_back' %}">
-        {% csrf_token %}{{ send_back_form.as_p }}<button type="submit" class="secondary">Renvoyer pour corrections</button>
-      </form>
-      {% elif video.status == "to_approve" %}
-        <p class="muted small">En attente de relecture par un administrateur.</p>
-      {% endif %}
-      {% if video.output and video.status == "approved" or video.output and video.status == "published" %}
-        <p><a class="button" href="{{ video.output.url }}" download>Télécharger la vidéo</a></p>
-      {% endif %}
-      {% if can_publish %}
-      <form method="post" action="{% url 'productions:video_action' video.pk 'publish' %}">
-        {% csrf_token %}{{ publish_form.as_p }}<button type="submit" class="secondary">Marquer comme publiée</button>
-      </form>
-      {% endif %}
-      {% if video.youtube_url %}<p><a href="{{ video.youtube_url }}" target="_blank" rel="noopener">Voir sur YouTube</a></p>{% endif %}
+  <aside class="stack side">
+    <section class="card next-card">
+      <p class="eyebrow">Prochaine action</p>
+      <strong>{{ next_action.0 }}</strong>
+      {% if next_action.1 != step %}<a class="button" href="?etape={{ next_action.1 }}">Y aller{% include "includes/icon.html" with name="arrow-right" %}</a>{% endif %}
     </section>
 
     <section class="card">
-      <h2>Fichiers sources</h2>
+      <h2 class="card-title-small">{% include "includes/icon.html" with name="files" %}Fichiers sources</h2>
       <ul class="list small">
-        {% for source in sources %}<li>{{ source.original_name }} <span class="muted">· {{ source.duration_seconds|duration }}</span></li>{% endfor %}
+        {% for source in sources %}<li>{{ source.original_name }} <span class="muted">· {{ source.duration_seconds|duration }}</span></li>{% empty %}<li class="muted">Aucun.</li>{% endfor %}
       </ul>
     </section>
 
     <section class="card">
-      <h2>Historique</h2>
-      <ul class="list small">
+      <h2 class="card-title-small">{% include "includes/icon.html" with name="history" %}Historique</h2>
+      <ul class="timeline-list small">
         {% for event in events %}
         <li><strong>{{ event.get_action_display }}</strong>
-          <span class="muted">· {{ event.created_at|date:"j/m H:i" }}{% if event.user %} · {{ event.user.get_full_name|default:event.user.username }}{% endif %}</span>
+          <span class="muted">{{ event.created_at|date:"j/m H:i" }}{% if event.user %} · {{ event.user.get_full_name|default:event.user.username }}{% endif %}</span>
           {% if event.comment %}<div>{{ event.comment|linebreaksbr }}</div>{% endif %}
           {% if can_edit and event.pk in retryable_events %}
           <form method="post" action="{% url 'productions:video_ai' video.pk event.task %}" class="inline">
-            {% csrf_token %}<button type="submit" class="secondary small">Relancer</button>
+            {% csrf_token %}<input type="hidden" name="etape" value="{{ step }}"><button type="submit" class="secondary small">Relancer</button>
           </form>
           {% endif %}
         </li>
@@ -261,5 +445,5 @@
     </section>
   </aside>
 </div>
-<script src="{% static 'js/order.js' %}" defer></script>
+<script src="{% asset 'js/order.js' %}" defer></script>
 {% endblock %}

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Rendu · {{ video }}{% endblock %}
+
+{% partialdef status %}
+<section id="render-status" class="render-card"
+  {% if rendering %}hx-get="{% url 'productions:video_render' video.pk %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
+  aria-live="polite">
+  {% if rendering %}
+    <div class="render-ring" style="--p: {{ percent }}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percent }}" aria-label="Avancement du rendu">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="render-ring-track" cx="60" cy="60" r="52"/>
+        <circle class="render-ring-bar{% if waiting %} render-ring-waiting{% endif %}" cx="60" cy="60" r="52" pathLength="100"/>
+      </svg>
+      <strong>{% if waiting %}…{% else %}{{ percent }} %{% endif %}</strong>
+    </div>
+    <h2>{% if waiting %}Le rendu va commencer{% else %}La vidéo est en cours de création{% endif %}</h2>
+    <p class="muted">{{ step }}</p>
+
+    <ol class="render-steps">
+      {% for s in steps %}
+      <li class="render-step render-step-{{ s.state }}">
+        <span class="render-step-dot" aria-hidden="true">{% if s.state == "done" %}✓{% endif %}</span>
+        <span>{{ s.label }}</span>
+        <span class="visually-hidden">{% if s.state == "done" %}(fait){% elif s.state == "active" %}(en cours){% else %}(à venir){% endif %}</span>
+      </li>
+      {% endfor %}
+    </ol>
+
+    <dl class="render-times">
+      <div><dt>Temps écoulé</dt><dd>{{ elapsed|default:"—" }}</dd></div>
+      <div><dt>Temps restant estimé</dt><dd>{{ remaining|default:"calcul en cours" }}</dd></div>
+    </dl>
+
+    {% if silent %}
+      <p class="callout callout-warn">Aucune nouvelle du serveur de rendu depuis plusieurs minutes.
+        {% if waiting %}Aucun worker n'a pris la tâche : vérifiez qu'un worker écoute la file « render »
+        (<code>celery -A config worker -Q analysis,ai,render</code>).{% else %}Le worker s'est peut-être arrêté.{% endif %}</p>
+    {% else %}
+      <p class="small muted">Vous pouvez fermer cette page ou continuer à travailler : le rendu se poursuit sur le serveur.
+        La vidéo passera « À approuver » une fois terminée.</p>
+    {% endif %}
+  {% elif finished %}
+    <div class="render-result render-result-ok" aria-hidden="true">✓</div>
+    <h2>La vidéo est prête</h2>
+    <p class="muted">{{ last_event.comment }}</p>
+    {% if video.output %}<video class="rendered" controls preload="metadata" src="{{ video.output.url }}"></video>{% endif %}
+    <div class="actions actions-center">
+      <a class="button" href="{% url 'productions:video_detail' video.pk %}">Ouvrir la vidéo</a>
+      {% if video.output %}<a class="button secondary" href="{{ video.output.url }}" download>Télécharger le MP4</a>{% endif %}
+    </div>
+  {% else %}
+    <div class="render-result render-result-error" aria-hidden="true">!</div>
+    <h2>Le rendu n'a pas abouti</h2>
+    {% if video.error_message %}<p class="error">{{ video.error_message }}</p>{% else %}<p class="muted">Aucun rendu n'est en cours pour cette vidéo.</p>{% endif %}
+    <div class="actions actions-center">
+      <a class="button" href="{% url 'productions:video_detail' video.pk %}">Retour à la vidéo</a>
+    </div>
+  {% endif %}
+</section>
+{% endpartialdef %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="breadcrumb"><a href="{% url 'productions:video_detail' video.pk %}">← {{ video }}</a></p>
+    <h1>Rendu de la vidéo</h1>
+    <p class="muted">Modèle « {{ video.template }} » · MP4 1080p</p>
+  </div>
+</div>
+{% partial status %}
+{% endblock %}
