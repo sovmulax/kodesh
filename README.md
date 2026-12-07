@@ -125,11 +125,61 @@ DJANGO_DEBUG=1 .venv/bin/python manage.py test e2e
 
 ## Déploiement (VPS)
 
+Kodesh s'installe sur le VPS des applis boafo (boafo.io, app.boafo.io) et suit la même architecture :
+
+- **HTTPS et routage** : le reverse proxy partagé (dépôt `boafo-proxy` : nginx-proxy + acme-companion) est le seul à publier les ports 80 et 443. Il repère le container `kodesh-nginx` grâce à `VIRTUAL_HOST` / `LETSENCRYPT_HOST` et obtient seul le certificat Let's Encrypt. Aucun service de Kodesh ne publie de port.
+- **Base de données** : le PostgreSQL de l'hôte, comme boafo-dash-back, joint par `host.docker.internal`.
+- **Propres à Kodesh** : Redis, `web` (Django + Gunicorn), `worker` (analyse, IA, rendus), `worker-transcription` (une transcription à la fois), `nginx`, `pgbackup` (sauvegarde quotidienne de la base, gardée 7 jours, 4 semaines, 6 mois).
+- **Santé** : `/health/` vérifie PostgreSQL et Redis. Un container « unhealthy » est redémarré par l'autoheal de boafo-dash-back, qui surveille tout le VPS.
+- **Partage du processeur** : les rendus et la transcription sont limités à `WORKER_CPUS` et `TRANSCRIPTION_CPUS` processeurs (2 par défaut), pour ne pas ralentir les autres applis.
+
+### Prérequis
+
+1. La stack `boafo-proxy` tourne (elle crée le réseau Docker `proxy`) : `docker network ls | grep proxy`.
+2. Le DNS du sous-domaine de Kodesh (A/AAAA) pointe vers l'IP du VPS.
+3. Une base et un utilisateur dans le PostgreSQL de l'hôte :
+
+```bash
+sudo -u postgres psql -c "CREATE ROLE kodesh LOGIN PASSWORD 'mot-de-passe-solide';"
+```
+
+```bash
+sudo -u postgres createdb -O kodesh kodesh
+```
+
+4. Le réseau de Kodesh (`KODESH_SUBNET`, 172.30.10.0/24 par défaut) autorisé à joindre cette base. Ajoutez à `pg_hba.conf` :
+
+```text
+host    kodesh    kodesh    172.30.10.0/24    scram-sha-256
+```
+
+Puis rechargez PostgreSQL, et ouvrez le port 5432 à ce réseau seulement (le pare-feu bloque sinon les containers) :
+
+```bash
+sudo systemctl reload postgresql
+```
+
+```bash
+sudo ufw allow from 172.30.10.0/24 to any port 5432 proto tcp
+```
+
+PostgreSQL doit aussi écouter sur l'interface Docker (`listen_addresses` dans `postgresql.conf`). C'est déjà le cas si boafo-dash-back joint sa base.
+
+### Premier déploiement
+
 ```bash
 cp .env.example .env
 ```
 
-Remplissez `.env` (clé secrète, mot de passe PostgreSQL, domaine, clé et modèle OpenRouter), puis :
+Remplissez `.env` : `DOMAIN`, `DJANGO_ALLOWED_HOSTS` et `ALLOWED_ORIGINS` (même domaine), la clé secrète, le mot de passe PostgreSQL, la clé et le modèle OpenRouter. Mettez `STAGING=true` pour les premiers essais (certificat de test), puis `false`.
+
+nginx-proxy n'accepte par défaut que des envois de 1 Mo et coupe une requête après 60 s. Donnez-lui les réglages de Kodesh **avant** de démarrer la stack (fichier nommé d'après le domaine, suivi de `_location`) :
+
+```bash
+docker cp deploy/nginx-proxy-vhost_location.conf nginx-proxy:/etc/nginx/vhost.d/kodesh.example.org_location
+```
+
+Ce fichier reste dans le volume `vhost` de boafo-proxy et ne concerne que le sous-domaine de Kodesh. Démarrez ensuite Kodesh :
 
 ```bash
 docker compose up -d --build
@@ -139,11 +189,37 @@ docker compose up -d --build
 docker compose exec web python manage.py createsuperuser
 ```
 
-Services : `web` (Django), `worker` (analyse, IA, rendus), `worker-transcription` (une transcription à la fois), `postgres`, `redis`, `nginx`.
+### Vérifications
 
-- **HTTPS** : nginx écoute en HTTP sur le port 80. Placez un terminateur TLS devant (Caddy, Traefik ou certbot), ou gardez `DJANGO_SECURE_COOKIES=0` tant que le site n'est pas en HTTPS.
+```bash
+docker compose ps
+```
+
+```bash
+curl https://kodesh.example.org/health/
+```
+
+```bash
+docker logs -f nginx-proxy-acme
+```
+
+Le dernier suit l'obtention du certificat. Si le dépôt de gros fichiers échoue avec une erreur 413, le fichier `_location` n'a pas été pris en compte : recopiez-le, puis `docker compose restart nginx` (nginx-proxy regénère sa configuration).
+
+### Mises à jour
+
+```bash
+git pull
+```
+
+```bash
+docker compose up -d --build
+```
+
+Les migrations s'appliquent au démarrage de `web`.
+
 - **Fichiers** : les audios et vidéos ne sont jamais publics. Django vérifie la connexion, puis nginx envoie le fichier (`X-Accel-Redirect`).
 - **Place sur le disque** : les rushes prennent vite des dizaines de gigaoctets. La page « Espace disque » (administrateurs) montre ce qui reste et libère la place prise par les vidéos déjà publiées. Les suppressions sont définitives : gardez une sauvegarde des originaux si vous voulez pouvoir refaire un rendu.
+- **Sauvegardes** : `pgbackup` ne sauvegarde que la base (volume `kodesh_pgbackup-data`). Les fichiers déposés et rendus (volume `kodesh_media`) sont à sauvegarder à part si besoin.
 
 ## Organisation du code
 

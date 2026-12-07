@@ -1,0 +1,31 @@
+# Rien de secret ni de lourd dans l'image : la configuration arrive par l'environnement
+# (env_file de docker-compose.yml), les fichiers déposés par le volume `media`.
+
+# Secrets
+.env
+*.env
+!.env.example
+
+# Environnements et caches Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+htmlcov/
+.coverage
+
+# Données locales (fichiers déposés, statiques déjà réunis, base SQLite)
+media/
+staticfiles/
+*.sqlite3
+
+# Outils et système
+.git/
+.github/
+.claude/
+.vscode/
+.idea/
+.DS_Store
+e2e/
+docker-compose.override.yml

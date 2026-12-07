@@ -71,6 +71,7 @@ Commencée le 6 décembre 2026. Décisions de la session : l'alignement se fait 
 ## Fait en dehors de la feuille de route
 
 - ✅ Déploiement `docker compose` (web, workers par file, PostgreSQL, Redis, nginx qui sert les fichiers après vérification de la connexion).
+- ✅ **Déploiement sur le VPS des applis boafo** : derrière le reverse proxy partagé (boafo-proxy : nginx-proxy + acme-companion, HTTPS automatique), base dans le PostgreSQL de l'hôte, sauvegarde quotidienne de la base, healthchecks (`/health/` vérifie PostgreSQL et Redis) suivis par l'autoheal du VPS, processeur limité pour les rendus et la transcription, gros envois autorisés pour le seul sous-domaine de Kodesh. `.dockerignore` : ni `.env` ni médias dans l'image.
 - ✅ Configuration par fichier `.env` avec django-environ.
 - ✅ Test de bout en bout (`e2e/`) : un culte et une étude biblique fabriqués passent du dépôt à la publication.
 - ✅ Regroupement des fichiers en vidéos (tâche d'IA « Regroupement des audios en vidéos », réglable dans l'admin) et déplacement d'un fichier vers une autre vidéo depuis la page du dépôt.

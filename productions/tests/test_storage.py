@@ -258,3 +258,17 @@ class FreedVideoPagesTests(StorageTestCase):
             montage = self.client.get(reverse("productions:video_montage", args=[video.pk]))
         self.assertContains(montage, "le montage ne peut plus être affiché")
         task.delay.assert_not_called()
+
+
+class HealthTests(TestCase):
+    def test_health_checks_the_database(self):
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=True):
+            response = self.client.get("/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["database"], "ok")
+
+    def test_health_fails_without_redis(self):
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=False, CELERY_BROKER_URL="redis://127.0.0.1:1/0"):
+            response = self.client.get("/health/")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "erreur")
