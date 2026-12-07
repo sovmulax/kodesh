@@ -38,8 +38,11 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Rendu des Shorts retenus : vertical 1080×1920, image entière sur fond flouté, logo, titre, sous-titres synchronisés | Fait (titre et sous-titres : ffmpeg avec `drawtext`) |
 | Interface en parcours : barre latérale, accueil en cartes, vidéo en 5 étapes, page de suivi du rendu, dépôt séparé pour les rushes | Fait |
 | Écran de montage : moniteur et frise (vignettes des rushes, forme d'onde), début, fin et passages retirés à la souris, appliqués au rendu | Fait |
+| Thèmes clair et sombre, couleur principale réglable (barre latérale), admin comprise | Fait |
 | Audio de l'intro et de l'outro choisi dans le modèle (jingle ou musique), à la place du son de ces vidéos | Fait |
 | Mode manuel au dépôt des rushes : pas de transcription, une seule vidéo, fiche remplie à la main (transcription collée facultative) | Fait |
+| Statistiques : production des vidéos et consommation de l'IA (coût par mois, par tâche, par modèle, par vidéo, budget mensuel) | Fait |
+| Espace disque : place prise par dossier, alerte quand le disque se remplit, suppression des fichiers des vidéos publiées, des anciens rendus et des orphelins (`productions/storage.py`) | Fait |
 
 Un dépôt peut contenir plusieurs cultes : après l'écoute, ses fichiers sont regroupés en autant de vidéos (voir `ai/grouping.py`). Un fichier que rien ne rattache reste « non classé » ; l'équipe le place depuis la page du dépôt. Sur la page de la vidéo, l'équipe range les fichiers dans l'ordre voulu (glisser-déposer ou flèches, avec la forme d'onde de chacun) et décoche ceux à laisser de côté ; la piste maîtresse se construit ensuite d'un clic. Les formes d'onde des fichiers déposés avant cette version se calculent avec `python manage.py formes_d_onde`. Aucune vidéo n'a encore de trou détecté. Le détail de ce qui est fait et de ce qui reste est dans [SUIVI.md](SUIVI.md).
 
@@ -140,6 +143,7 @@ Services : `web` (Django), `worker` (analyse, IA, rendus), `worker-transcription
 
 - **HTTPS** : nginx écoute en HTTP sur le port 80. Placez un terminateur TLS devant (Caddy, Traefik ou certbot), ou gardez `DJANGO_SECURE_COOKIES=0` tant que le site n'est pas en HTTPS.
 - **Fichiers** : les audios et vidéos ne sont jamais publics. Django vérifie la connexion, puis nginx envoie le fichier (`X-Accel-Redirect`).
+- **Place sur le disque** : les rushes prennent vite des dizaines de gigaoctets. La page « Espace disque » (administrateurs) montre ce qui reste et libère la place prise par les vidéos déjà publiées. Les suppressions sont définitives : gardez une sauvegarde des originaux si vous voulez pouvoir refaire un rendu.
 
 ## Organisation du code
 
