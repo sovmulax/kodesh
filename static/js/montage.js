@@ -31,14 +31,26 @@
   var saveButton = document.querySelector("[data-save]");
   var saveState = document.querySelector("[data-save-state]");
 
-  var css = getComputedStyle(document.documentElement);
-  function color(name, fallback) { return (css.getPropertyValue(name) || "").trim() || fallback; }
-  var C = {
-    bg: color("--k-bg", "#f4f6f9"), line: color("--k-line", "#e3e7ee"), muted: color("--k-muted", "#667085"),
-    text: color("--k-text", "#16202e"), accent: color("--k-accent", "#0b5aa8"), accentSoft: color("--k-accent-soft", "#e2eefb"),
-    dark: color("--k-sidebar", "#0c2340"), gold: color("--k-gold", "#f5a800"), danger: color("--k-danger", "#b3261e"),
-    sky: color("--k-sky", "#27aae1"),
-  };
+  // Couleurs du thème (clair ou sombre), relues quand on change de thème.
+  function color(name, fallback) { return window.kodeshColor ? window.kodeshColor(name, fallback) : fallback; }
+  var C = {};
+  function readColors() {
+    C = {
+      bg: color("--k-bg", "#e4e4e4"), card: color("--k-card", "#f5f5f5"), line: color("--k-line", "#d3d3d3"),
+      muted: color("--k-muted", "#6a6a6a"), text: color("--k-text", "#1d1d1d"), neutral: color("--k-neutral-soft", "#dcdcdc"),
+      accent: color("--k-accent", "#b45500"), accentSoft: color("--k-accent-soft", "#f8e4cc"),
+      dark: color("--k-sidebar", "#ececec"), gold: color("--k-gold", "#e68619"), danger: color("--k-danger", "#c2261b"),
+      sky: color("--k-sky", "#1473e6"),
+    };
+  }
+  readColors();
+  // « rgb(r, g, b) » → « rgba(r, g, b, a) » (les couleurs lues sur la page sont en rgb).
+  function alpha(rgb, a) {
+    var m = /rgba?\(([^)]+)\)/.exec(rgb || "");
+    if (!m) return rgb;
+    return "rgba(" + m[1].split(",").slice(0, 3).join(",") + "," + a + ")";
+  }
+  document.addEventListener("kodesh:theme", function () { readColors(); draw(); });
 
   // ---------- État du montage ----------
   var edit = { trimStart: data.trim_start || 0, trimEnd: data.trim_end, cuts: (data.cuts || []).map(copyCut) };
@@ -371,7 +383,7 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, HEIGHT);
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, HEIGHT);
+    ctx.fillStyle = C.card; ctx.fillRect(0, 0, w, HEIGHT);
     var s0 = sOf(0), s1 = sOf(w);
 
     // Règle
@@ -401,21 +413,21 @@
       ctx.beginPath(); ctx.rect(xa, V_TOP, xb - xa, V_H + 8 + A_H); ctx.clip();
       drawPicture(c, xa, xb);
       drawPeaks(c, xa, xb);
-      ctx.fillStyle = "rgba(12,35,64,.72)";
+      ctx.fillStyle = "rgba(0,0,0,.66)";
       var label = (i + 1) + ". " + c.name;
       var lw = Math.min(ctx.measureText(label).width + 12, xb - xa);
       ctx.fillRect(Math.max(xa, 0), V_TOP, lw, 18);
       ctx.fillStyle = "#fff"; ctx.font = "600 11px system-ui, sans-serif";
       ctx.fillText(label, Math.max(xa, 0) + 6, V_TOP + 13);
       ctx.restore();
-      ctx.fillStyle = "#fff"; ctx.fillRect(Math.round(xb) - 1, V_TOP, 2, V_H + 8 + A_H);
+      ctx.fillStyle = C.card; ctx.fillRect(Math.round(xb) - 1, V_TOP, 2, V_H + 8 + A_H);
     });
 
     // Passages retirés, début et fin
     zones().forEach(function (z) {
       var xa = xOf(I + z.start), xb = xOf(I + z.end);
       if (xb < 0 || xa > w) return;
-      ctx.fillStyle = z.trim ? "rgba(12,35,64,.62)" : hatchPattern();
+      ctx.fillStyle = z.trim ? "rgba(0,0,0,.6)" : hatchPattern();
       ctx.fillRect(xa, V_TOP, xb - xa, V_H + 8 + A_H);
     });
     edit.cuts.forEach(function (c, i) {
@@ -436,7 +448,7 @@
     // Sélection
     if (selection) {
       var sa = xOf(I + Math.min(selection.a, selection.b)), sb = xOf(I + Math.max(selection.a, selection.b));
-      ctx.fillStyle = "rgba(39,170,225,.22)"; ctx.fillRect(sa, RULER, sb - sa, HEIGHT - RULER);
+      ctx.fillStyle = alpha(C.sky, .22); ctx.fillRect(sa, RULER, sb - sa, HEIGHT - RULER);
       ctx.strokeStyle = C.sky; ctx.lineWidth = 2; ctx.strokeRect(sa, RULER + 1, sb - sa, HEIGHT - RULER - 2);
       ctx.fillStyle = C.sky; ctx.fillRect(sa, RULER, sb - sa, 4);
     }
@@ -444,7 +456,7 @@
     // Survol
     if (hover != null && !drag) {
       var hx = Math.round(xOf(hover)) + 0.5;
-      ctx.strokeStyle = "rgba(22,32,46,.35)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+      ctx.strokeStyle = C.muted; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(hx, RULER); ctx.lineTo(hx, HEIGHT); ctx.stroke(); ctx.setLineDash([]);
     }
 
@@ -461,21 +473,21 @@
 
   function bookend(a, b, label, music) {
     var xa = xOf(a), xb = xOf(b);
-    ctx.fillStyle = "#d9dee7"; ctx.fillRect(xa, V_TOP, xb - xa, V_H);
-    ctx.fillStyle = music ? C.gold : "#e7ebf1"; ctx.fillRect(xa, A_TOP, xb - xa, A_H);
+    ctx.fillStyle = C.neutral; ctx.fillRect(xa, V_TOP, xb - xa, V_H);
+    ctx.fillStyle = music ? C.gold : C.bg; ctx.fillRect(xa, A_TOP, xb - xa, A_H);
     ctx.save(); ctx.beginPath(); ctx.rect(xa, V_TOP, xb - xa, V_H + 8 + A_H); ctx.clip();
     ctx.fillStyle = C.muted; ctx.font = "600 11px system-ui, sans-serif"; ctx.fillText(label, xa + 6, V_TOP + 16);
-    ctx.fillStyle = music ? C.dark : C.muted;
+    ctx.fillStyle = music ? "#1d1d1d" : C.muted;
     ctx.fillText(music ? "♪ " + music.name : "Son de la vidéo", xa + 6, A_TOP + A_H / 2 + 4);
     ctx.restore();
-    ctx.fillStyle = "#fff"; ctx.fillRect(Math.round(xb) - 1, V_TOP, 2, V_H + 8 + A_H);
+    ctx.fillStyle = C.card; ctx.fillRect(Math.round(xb) - 1, V_TOP, 2, V_H + 8 + A_H);
   }
 
   function drawPicture(c, xa, xb) {
     var w = width();
     var strip = c.video ? image(c.filmstrip) : null;
     var bg = !c.video && data.background && data.background.type === "image" ? image(data.background.url) : null;
-    ctx.fillStyle = c.video ? "#1c2a3d" : C.dark;
+    ctx.fillStyle = "#141414"; // piste image : toujours sombre, comme une vidéo
     ctx.fillRect(xa, V_TOP, xb - xa, V_H);
     if (!strip && !bg) {
       if (!c.video) {
@@ -520,7 +532,7 @@
     ctx.fillStyle = C.gold;
     var hx = side === "start" ? x : x - HANDLE;
     ctx.fillRect(hx, V_TOP - 4, HANDLE, V_H + 8 + A_H + 4);
-    ctx.fillStyle = "rgba(12,35,64,.7)";
+    ctx.fillStyle = "rgba(0,0,0,.65)";
     for (var k = 0; k < 3; k++) ctx.fillRect(hx + 2, V_TOP + V_H / 2 - 6 + k * 5, HANDLE - 4, 2);
   }
 

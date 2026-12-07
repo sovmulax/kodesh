@@ -6,12 +6,10 @@
 :root,
 html[data-theme="light"],
 html[data-theme="dark"] {
-  color-scheme: light;
-
   --primary: var(--k-accent);
   --secondary: var(--k-accent);
   --accent: var(--k-accent);
-  --primary-fg: #fff;
+  --primary-fg: var(--k-on-accent);
 
   --body-fg: var(--k-text);
   --body-bg: var(--k-card);
@@ -19,12 +17,12 @@ html[data-theme="dark"] {
   --body-medium-color: var(--k-text-medium);
   --body-loud-color: var(--k-text);
 
-  /* En-tête : blanc comme la barre de l'application (voir #header plus bas).
-     --header-bg colore aussi les barres de titre des blocs : bleu de la charte. */
+  /* En-tête : même fond que les cartes de l'application (voir #header plus bas).
+     --header-bg colore aussi les barres de titre des blocs : accent de la charte. */
   --header-color: var(--k-text);
   --header-branding-color: var(--k-text);
   --header-bg: var(--k-accent);
-  --header-link-color: #fff;
+  --header-link-color: var(--k-on-accent);
 
   --breadcrumbs-fg: var(--k-muted);
   --breadcrumbs-link-fg: var(--k-accent);
@@ -49,7 +47,7 @@ html[data-theme="dark"] {
   --selected-bg: var(--k-neutral-soft);
   --selected-row: var(--k-accent-soft);
 
-  --button-fg: #fff;
+  --button-fg: var(--k-on-accent);
   --button-bg: var(--k-accent);
   --button-hover-bg: var(--k-accent-dark);
   --default-button-bg: var(--k-accent);
@@ -59,23 +57,19 @@ html[data-theme="dark"] {
   --delete-button-bg: var(--k-danger);
   --delete-button-hover-bg: var(--k-danger-dark);
 
-  --object-tools-fg: #fff;
+  --object-tools-fg: var(--k-on-accent);
   --object-tools-bg: var(--k-accent);
   --object-tools-hover-bg: var(--k-accent-dark);
 
   --font-family-primary: var(--k-font);
 }
 
-/* Une seule charte, claire : le bouton de thème sombre n'a pas lieu d'être. */
-.theme-toggle {
-  display: none !important;
-}
 
 body {
   background: var(--k-bg);
 }
 
-/* En-tête : même barre blanche que l'application. */
+/* En-tête : même fond que les cartes de l'application. */
 #header {
   background: var(--k-card);
   color: var(--k-text);
@@ -168,7 +162,7 @@ div.breadcrumbs a:visited {
 .module h2 a:visited,
 .module caption a:link,
 .module caption a:visited {
-  color: #fff;
+  color: var(--k-on-accent);
 }
 
 fieldset.module {
@@ -212,7 +206,7 @@ fieldset.module {
 
 #changelist-filter h2 {
   background: var(--k-accent);
-  color: #fff;
+  color: var(--k-on-accent);
 }
 
 thead th,
@@ -229,7 +223,7 @@ tfoot td {
 
 #nav-sidebar .current-app .section:link,
 #nav-sidebar .current-app .section:visited {
-  color: #fff;
+  color: var(--k-on-accent);
 }
 
 #nav-filter {
@@ -273,7 +267,8 @@ select,
 .vTextField {
   border: 1px solid var(--k-border);
   border-radius: var(--k-radius-sm);
-  background: #fff;
+  background: var(--k-input-bg);
+  color: var(--k-text);
 }
 
 input:focus,
@@ -298,11 +293,11 @@ select:focus {
   padding-right: 1.9rem;
 }
 
-/* Calendrier des champs de date : en-tête bleu, texte et flèches blancs
+/* Calendrier des champs de date : en-tête de l'accent, texte et flèches clairs
    (les flèches viennent de static/admin/img/calendar-icons.svg). */
 .calendar caption,
 .calendarbox h2 {
-  color: #fff;
+  color: var(--k-on-accent);
 }
 
 .calendarbox,

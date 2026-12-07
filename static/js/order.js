@@ -2,9 +2,9 @@
 (function () {
   "use strict";
 
+  // Couleurs du thème (clair ou sombre) : voir theme.js.
   function color(name, fallback) {
-    var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    return value || fallback;
+    return window.kodeshColor ? window.kodeshColor(name, fallback) : fallback;
   }
 
   // Forme d'onde : une barre par pic, en miroir autour de l'axe.
@@ -50,6 +50,7 @@
     var form = document.getElementById("order-form");
     drawAll();
     window.addEventListener("resize", drawAll);
+    document.addEventListener("kodesh:theme", drawAll);
     if (!list || !form) return;
 
     // Clic sur la forme d'onde : écouter à cet endroit.
