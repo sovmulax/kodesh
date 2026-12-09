@@ -58,9 +58,9 @@ services:
       target: worker
     image: kodesh-worker
     container_name: kodesh-worker
-    command: celery -A config worker -Q analysis,ai,render --concurrency=2 --loglevel=INFO -n main@%h
+    command: celery -A config worker -Q analysis,ai,render --concurrency=3 --loglevel=INFO -n main@%h
     # Le VPS est partagé : un rendu ne doit pas prendre tout le processeur aux autres applis.
-    cpus: ${WORKER_CPUS:-2}
+    cpus: ${WORKER_CPUS:-3}
 
   # Transcription locale : une seule à la fois, elle occupe tout le processeur qu'on lui donne.
   worker-transcription:

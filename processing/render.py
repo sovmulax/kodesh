@@ -419,6 +419,30 @@ def plan_for(video, sources, workdir):
     return plan
 
 
+def bake_logo(plan):
+    """Incruste le logo dans l'image de fond une fois pour toutes, avant l'encodage.
+
+    Sur une image fixe, le logo ne bouge jamais : le superposer à chacune des images de la vidéo
+    (plus de 300 000 pour un culte de 3 h) coûte environ un tiers du temps d'encodage pour rien.
+    Le logo, dans un coin, ne croise pas la forme d'onde (centrée) : l'ordre des calques ne change
+    rien à l'image. Si l'incrustation échoue, le logo reste superposé pendant l'encodage, comme avant.
+    """
+    if plan.kind != AUDIO or plan.background_is_video or not plan.background_path or not plan.logo_path:
+        return plan
+    target = Path(plan.workdir) / "fond-et-logo.png"
+    x, y = _logo_xy(plan.logo_position)
+    graph = (f"[0:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
+             f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=rgba[bg];"
+             f"[1:v]scale={LOGO_WIDTH}:-1,format=rgba,colorchannelmixer=aa={LOGO_OPACITY}[logo];"
+             f"[bg][logo]overlay=x={x}:y={y}:format=rgb,format=rgb24[out]")
+    try:
+        master.run_ffmpeg(["-i", str(plan.background_path), "-i", str(plan.logo_path), "-filter_complex", graph,
+                           "-map", "[out]", "-frames:v", "1", "-update", "1", "-y", str(target)], 120)
+    except master.MasterError:
+        return plan
+    return replace(plan, background_path=str(target), logo_path=None)
+
+
 # Part de chaque étape dans la barre d'avancement (l'encodage est de loin le plus long).
 STEPS = {
     "measure": (0.0, 0.05, "Préparation du son : mesure du volume"),
@@ -446,6 +470,7 @@ def render(video, sources, output_path, *, workdir, on_progress=None):
         master.build(plan.sources, plan.audio_path, target_lufs=template.target_lufs,
                      true_peak_db=template.true_peak_db, timeout=TIMEOUT, on_progress=report)
         report("encode", 0)
+        plan = bake_logo(plan)
         master.run_ffmpeg(command(plan, output_path), TIMEOUT, duration=plan.length,
                           on_progress=(lambda fraction: report("encode", fraction)) if on_progress else None)
     except master.MasterError as exc:

@@ -80,6 +80,58 @@ class RenderPlanTests(SimpleTestCase):
             self.assertEqual(render.banner_filters(plan), [], "trop courte pour un bandeau")
 
 
+def pixel(path, x, y):
+    """La couleur (r, g, b) d'un point d'une image."""
+    out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"crop=1:1:{x}:{y},format=rgb24",
+                          "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    return tuple(out[:3])
+
+
+@skipUnless(HAS_FFMPEG, "ffmpeg n'est pas installé")
+class BakeLogoTests(SimpleTestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.dir = Path(self.folder.name)
+        # Fond plus petit que 1080p (mis au format avec des bandes noires) et logo blanc.
+        ffmpeg("-f", "lavfi", "-i", "color=c=0x2f5d8a:s=1280x720", "-frames:v", "1", str(self.dir / "fond.png"))
+        make_logo(self.dir / "logo.png")
+
+    def plan(self, **kwargs):
+        values = dict(sources=[], audio_path=str(self.dir / "son.flac"), workdir=self.dir, kind=render.AUDIO,
+                      background_path=str(self.dir / "fond.png"), logo_path=str(self.dir / "logo.png"),
+                      logo_position="top_right")
+        values.update(kwargs)
+        return render.Plan(**values)
+
+    def test_the_logo_is_drawn_once_into_the_background_image(self):
+        plan = render.bake_logo(self.plan())
+        self.assertIsNone(plan.logo_path)
+        size = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                               plan.background_path], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(size, "1920,1080")
+        corner = pixel(plan.background_path, 1920 - 48 - 120, 48 + 20)  # dans le logo, en haut à droite
+        middle = pixel(plan.background_path, 960, 540)
+        background = (0x2f, 0x5d, 0x8a)
+        self.assertTrue(all(abs(c - b) <= 3 for c, b in zip(middle, background)), middle)
+        # Logo blanc à 80 %, en filigrane (opacité 0,85) : nettement plus clair que le fond, pas tout blanc.
+        self.assertTrue(all(c > b + 50 and c < 250 for c, b in zip(corner, background)), corner)
+        # L'encodage ne superpose plus le logo à chaque image.
+        args = render.command(plan, self.dir / "sortie.mp4")
+        self.assertNotIn(str(self.dir / "logo.png"), args)
+        self.assertNotIn("colorchannelmixer", args[args.index("-filter_complex") + 1])
+
+    def test_nothing_is_baked_when_the_picture_moves_or_there_is_no_logo(self):
+        for plan in (self.plan(kind=render.RUSH), self.plan(background_is_video=True), self.plan(logo_path=None),
+                     self.plan(background_path=None)):
+            self.assertIs(render.bake_logo(plan), plan)
+
+    def test_an_unreadable_logo_keeps_the_logo_over_each_frame(self):
+        (self.dir / "abime.png").write_bytes(b"pas une image")
+        plan = self.plan(logo_path=str(self.dir / "abime.png"))
+        self.assertIs(render.bake_logo(plan), plan)
+
+
 @skipUnless(HAS_FFMPEG, "ffmpeg n'est pas installé")
 class RenderTests(TestCase):
     def setUp(self):
