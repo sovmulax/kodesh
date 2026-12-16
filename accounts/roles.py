@@ -23,6 +23,7 @@ ADMIN_PERMISSIONS = [
     ("library", "*"),
     ("productions", "*"),
     ("ai", "*"),
+    ("telegram_ingest", "*"),
     ("auth", "view_group"),
 ]
 

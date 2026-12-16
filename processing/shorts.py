@@ -10,7 +10,9 @@
     └─────────────┘
 
 L'image est celle de la vidéo à ce moment-là : les rushes, ou pour une vidéo d'audios le fond
-du modèle avec sa forme d'onde. Le son est celui des fichiers, mis au volume du modèle.
+du modèle avec sa forme d'onde. Une vidéo d'audios dont le modèle a un fond vertical (9:16) le
+prend en plein écran, comme dans l'aperçu du modèle, au lieu du fond horizontal flouté.
+Le son est celui des fichiers, mis au volume du modèle.
 
 Les sous-titres reprennent le texte corrigé par l'équipe, découpé en courtes phrases et calé
 sur les mots de la transcription. Titre et sous-titres demandent le filtre `drawtext`
@@ -61,6 +63,7 @@ class ShortPlan:
     master_start: float = 0.0
     background_path: str | None = None
     background_is_video: bool = False
+    vertical_background: bool = False  # le fond est déjà en 9:16 : plein écran, sans bande ni flou
     waveform: bool = False
     logo_path: str | None = None
     font_path: str | None = None
@@ -204,6 +207,23 @@ def command(plan, output_path):
                          f"setpts=PTS-STARTPTS[r{i}]")
             parts.append(f"[r{i}]")
         graph.append(f"{''.join(parts)}concat=n={len(parts)}:v=1:a=0,{duration}[pic]")
+    elif plan.vertical_background:
+        # Fond vertical du modèle : il remplit l'écran (recadré au centre s'il n'est pas en 9:16).
+        cover = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},setsar=1,"
+                 "format=yuv420p")
+        if plan.background_is_video:
+            k = add(plan.background_path, "-stream_loop", "-1")
+            graph.append(f"[{k}:v]{cover},fps={render.FPS},{duration}[bg0]")
+        else:
+            k = add(plan.background_path, "-framerate", str(render.FPS))
+            graph.append(f"[{k}:v]{cover},loop=loop=-1:size=1:start=0,fps={render.FPS},{duration}[bg0]")
+        if plan.waveform:
+            graph.append("[a]asplit=2[a_out][wave_in]")
+            graph.append(f"[wave_in]aformat=channel_layouts=mono,showwaves=s={WIDTH}x{FRAME_HEIGHT // 2}"
+                         f":mode=cline:rate={render.FPS}:scale=sqrt:draw=full:colors=white@0.85,format=rgba[wave]")
+            graph.append("[bg0][wave]overlay=x=(W-w)/2:y=(H-h)/2:format=auto,format=yuv420p[v0]")
+        else:
+            graph.append("[bg0]null[v0]")
     else:
         if plan.background_path is None:
             graph.append(f"color=c={render.EMPTY_BACKGROUND}:s={render.WIDTH}x{render.HEIGHT}:r={render.FPS},"
@@ -227,16 +247,17 @@ def command(plan, output_path):
     audio_label = "[a_out]" if plan.kind != render.RUSH and plan.waveform else "[a]"
 
     # Mise en page verticale : fond flouté, image entière au centre, logo, titre, sous-titres.
-    small_w, small_h = WIDTH // BLUR_SCALE, HEIGHT // BLUR_SCALE
-    graph.append("[pic]split=2[p_bg][p_fg]")
-    graph.append(f"[p_bg]scale={small_w}:{small_h}:force_original_aspect_ratio=increase,crop={small_w}:{small_h},"
-                 f"gblur=sigma=12,eq=brightness=-0.18:saturation=1.15,scale={WIDTH}:{HEIGHT},setsar=1[blur]")
-    graph.append(f"[p_fg]scale={WIDTH}:{FRAME_HEIGHT},setsar=1[front]")
     frame_top = (HEIGHT - FRAME_HEIGHT) // 2
-    # Un filet clair au-dessus et au-dessous de l'image, pour la détacher même d'un fond sombre.
-    graph.append(f"[blur][front]overlay=x=0:y={frame_top},format=yuv420p,"
-                 f"drawbox=x=0:y={frame_top - 3}:w={WIDTH}:h=3:color=white@0.35:t=fill,"
-                 f"drawbox=x=0:y={frame_top + FRAME_HEIGHT}:w={WIDTH}:h=3:color=white@0.35:t=fill[v0]")
+    if not (plan.kind != render.RUSH and plan.vertical_background):
+        small_w, small_h = WIDTH // BLUR_SCALE, HEIGHT // BLUR_SCALE
+        graph.append("[pic]split=2[p_bg][p_fg]")
+        graph.append(f"[p_bg]scale={small_w}:{small_h}:force_original_aspect_ratio=increase,crop={small_w}:{small_h},"
+                     f"gblur=sigma=12,eq=brightness=-0.18:saturation=1.15,scale={WIDTH}:{HEIGHT},setsar=1[blur]")
+        graph.append(f"[p_fg]scale={WIDTH}:{FRAME_HEIGHT},setsar=1[front]")
+        # Un filet clair au-dessus et au-dessous de l'image, pour la détacher même d'un fond sombre.
+        graph.append(f"[blur][front]overlay=x=0:y={frame_top},format=yuv420p,"
+                     f"drawbox=x=0:y={frame_top - 3}:w={WIDTH}:h=3:color=white@0.35:t=fill,"
+                     f"drawbox=x=0:y={frame_top + FRAME_HEIGHT}:w={WIDTH}:h=3:color=white@0.35:t=fill[v0]")
     current = "v0"
     if plan.logo_path:
         k = add(plan.logo_path)
@@ -288,8 +309,14 @@ def plan_for(short, sources, workdir):
     if kind == render.AUDIO:
         if video.master_audio:
             plan.master_audio, plan.master_start = video.master_audio.path, start
-        background = template.background
+        # Le fond vertical (9:16) est fait pour les Shorts ; à défaut, le fond horizontal.
+        background = template.background_vertical
         media = media_type(background)
+        if media in ("video", "image"):
+            plan.vertical_background = True
+        else:
+            background = template.background
+            media = media_type(background)
         if media == "video":
             plan.background_path, plan.background_is_video = background.file.path, True
         elif media == "image":

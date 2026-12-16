@@ -43,6 +43,7 @@ FOLDERS = [
     ("shorts", "Shorts", "Extraits verticaux rendus."),
     ("assets", "Bibliothèque", "Intros, outros, fonds, logos et musiques des modèles."),
     ("speakers", "Photos des orateurs", "Utilisées par les modèles."),
+    ("telegram", "Reçus de Telegram", "Audios du canal en attente de leur dépôt."),
 ]
 WORK_FOLDERS = ("sources", "filmstrips", "masters", "renders", "shorts")
 ORPHAN_MIN_AGE = timedelta(days=1)  # un fichier plus récent est peut-être en cours d'écriture

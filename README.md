@@ -42,6 +42,7 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Audio de l'intro et de l'outro choisi dans le modèle (jingle ou musique), à la place du son de ces vidéos | Fait |
 | Mode manuel au dépôt des rushes : pas de transcription, une seule vidéo, fiche remplie à la main (transcription collée facultative) | Fait |
 | Statistiques : production des vidéos et consommation de l'IA (coût par mois, par tâche, par modèle, par vidéo, budget mensuel) | Fait |
+| Réception des audios d'un canal Telegram : bot et serveur Bot API auto-hébergé (jusqu'à 2 Go), dépôt créé quand le canal est calme | Fait (testé avec un faux serveur Bot API, pas encore avec le vrai) |
 | Espace disque : place prise par dossier, alerte quand le disque se remplit, suppression des fichiers des vidéos publiées, des anciens rendus et des orphelins (`productions/storage.py`) | Fait |
 
 Un dépôt peut contenir plusieurs cultes : après l'écoute, ses fichiers sont regroupés en autant de vidéos (voir `ai/grouping.py`). Un fichier que rien ne rattache reste « non classé » ; l'équipe le place depuis la page du dépôt. Sur la page de la vidéo, l'équipe range les fichiers dans l'ordre voulu (glisser-déposer ou flèches, avec la forme d'onde de chacun) et décoche ceux à laisser de côté ; la piste maîtresse se construit ensuite d'un clic. Les formes d'onde des fichiers déposés avant cette version se calculent avec `python manage.py formes_d_onde`. Aucune vidéo n'a encore de trou détecté. Le détail de ce qui est fait et de ce qui reste est dans [SUIVI.md](SUIVI.md).
@@ -66,6 +67,39 @@ Sur le serveur, faster-whisper transcrit sur processeur, un fichier à la fois :
 - Le modèle se règle dans l'admin (Intelligence artificielle → Tâches d'IA → Transcription rapide des audios), sinon `OPENROUTER_TRANSCRIPTION_MODEL` (`openai/whisper-large-v3` par défaut ; aussi `openai/whisper-large-v3-turbo`, `openai/whisper-1`…). La consommation (secondes d'audio, coût) est comptée par fichier, comme celle de la rédaction.
 - OpenRouter rend du texte sans horodatage : chaque phrase est datée à l'intérieur de son morceau, à proportion de sa longueur. Les pauses sont exactes ; les phrases et les mots sont approximatifs, et la part de parole d'un fichier est affichée « environ ». C'est suffisant pour le thème et le choix des Shorts.
 - **L'audio quitte le serveur** : chaque requête demande des fournisseurs qui ne conservent pas les données (`data_collection: deny`). Sans cette option, rien d'autre que du texte n'est envoyé à OpenRouter.
+
+### Réception depuis un canal Telegram
+
+Les audios postés dans un canal Telegram peuvent arriver tout seuls dans Kodesh. Un bot, administrateur du canal, voit passer chaque publication. Les fichiers audio, les notes vocales et les documents audio sont téléchargés au fil de l'eau. Quand aucun nouvel audio n'est arrivé depuis le délai choisi (30 minutes par défaut), ils forment **un dépôt**, analysé comme un dépôt fait à la main. Les deux téléphones peuvent donc poster l'un après l'autre ; un dépôt qui contient plusieurs cultes est séparé par le regroupement habituel. Les textes, photos et autres documents sont ignorés, et un même fichier reposté n'est reçu qu'une fois.
+
+- **Serveur Bot API auto-hébergé** (`telegram-bot-api`) : l'API publique de Telegram ne laisse pas un bot télécharger plus de 20 Mo, trop peu pour un culte. Ce serveur, en mode `--local`, va jusqu'à 2 Go ; il écrit les fichiers sur un volume partagé avec `telegram-listener`, qui les déplace dans les médias puis les efface du volume.
+- **Écoute** : `python manage.py telegram_listen` (service `telegram-listener`) tourne en continu. Les réglages sont relus à chaque tour : un changement dans l'admin s'applique sans redémarrer. `--check` vérifie le bot, le canal et les réglages, puis s'arrête.
+- **Admin** (Telegram → Réglages Telegram) : activation, canal (identifiant `-100…` ou `@nom`), modèle, transcription, compte au nom duquel les dépôts sont faits, délai, annonce facultative dans le canal. La liste « Audios reçus de Telegram » suit chaque fichier ; ses actions créent le dépôt sans attendre ou relancent un téléchargement en échec (abandonné après 5 tentatives).
+- La transcription rapide par OpenRouter, si elle est choisie mais pas disponible, laisse place à la transcription sur le serveur.
+
+Mise en route :
+
+1. Créer le bot avec [@BotFather](https://t.me/BotFather) (`/newbot`) et garder son jeton.
+2. Sur [my.telegram.org](https://my.telegram.org), rubrique « API development tools », créer une application pour obtenir `api_id` et `api_hash`.
+3. Ajouter le bot au canal comme **administrateur** (le droit de publier n'est utile que pour l'annonce).
+4. Dans `.env` : `COMPOSE_PROFILES=telegram`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`.
+5. Une seule fois, déconnecter le bot de l'API publique pour qu'il reçoive ses messages par le serveur local (remplacer `<jeton>`) :
+
+   ```bash
+   curl https://api.telegram.org/bot<jeton>/logOut
+   ```
+
+6. Démarrer, puis vérifier :
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   ```bash
+   docker compose exec telegram-listener python manage.py telegram_listen --check
+   ```
+
+7. Dans l'admin : créer un compte « Telegram » (rôle Membre), puis remplir les réglages Telegram et cocher « activé ».
 
 ### Écran d'attente
 
@@ -230,6 +264,7 @@ library/       assets, intervenants, modèles (gabarits de titre), aperçu visue
 productions/   dépôts, fichiers sources, vidéos, trous, passages, Shorts, circuit d'approbation, écrans
 processing/    indices tirés des noms de fichiers, ffprobe, tâche d'analyse
 ai/            transcription locale ou rapide (remote_transcription.py), recherche du thème (themes.py), écoute d'un dépôt (listening.py), regroupement en vidéos (grouping.py), client OpenRouter, IA simulée (simulation.py), consignes, services de rédaction
+telegram_ingest/ réception des audios d'un canal Telegram : client Bot API, écoute (telegram_listen), dépôt automatique
 e2e/           test de bout en bout : scénario, fabrication des audios, doublures de Whisper et d'OpenRouter
 deploy/        nginx, démarrage du serveur web
 ```

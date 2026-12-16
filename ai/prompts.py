@@ -9,10 +9,15 @@ mots fréquents) : vérifie-les dans la transcription avant de t'en servir.
 Les annonces, la louange, les prières et les remerciements ne sont pas le thème : appuie-toi sur la prédication
 ou l'enseignement. Propose :
 - « theme » : le thème central du message, en quelques mots (par exemple « Le pardon », « La persévérance dans
-  la prière ») ; si l'orateur annonce son thème, reprends sa formulation ;
+  la prière »). Souvent, l'orateur annonce lui-même son thème (« le thème de ce matin, c'est… », « mon message
+  s'intitule… ») : cherche cette annonce dans la transcription et, si tu la trouves, reprends sa formulation
+  telle quelle (seules les fautes de reconnaissance évidentes sont à corriger). Seulement si aucun thème n'est
+  annoncé, fais toi-même la synthèse de la prédication pour le formuler ;
 - « references » : les références bibliques citées dans la transcription, au format « Livre chapitre:verset-verset »
   (par exemple « Matthieu 18:21-35 », « 1 Corinthiens 13 ») ; liste vide s'il n'y en a pas ; n'en invente aucune ;
-- « titre » : le titre court du message, 3 à 8 mots, fidèle au contenu, sans guillemets ni nom d'orateur ni date ;
+- « titre » : le titre court du message, 3 à 8 mots, sans guillemets ni nom d'orateur ni date. Si l'orateur a
+  annoncé son thème, le titre est ce thème annoncé, avec ses mots à lui (raccourci seulement s'il dépasse 8 mots) ;
+  sinon, un titre fidèle au thème que tu as dégagé ;
 - « resume » : une description de 3 à 6 phrases qui donne envie d'écouter, au ton chaleureux et respectueux,
   sans inventer de faits absents de la transcription ; mentionne les références bibliques principales ;
 - « tags » : 5 à 12 mots-clés YouTube pertinents, en français.

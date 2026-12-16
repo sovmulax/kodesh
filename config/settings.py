@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "productions",
     "processing",
     "ai",
+    "telegram_ingest",
 ]
 
 MIDDLEWARE = [
@@ -198,6 +199,13 @@ TRANSCRIPTION_BACKEND = env.str("TRANSCRIPTION_BACKEND", default="ai.transcripti
 WHISPER_MODEL = env.str("WHISPER_MODEL", default="small")
 WHISPER_COMPUTE_TYPE = env.str("WHISPER_COMPUTE_TYPE", default="int8")
 WHISPER_CPU_THREADS = env.int("WHISPER_CPU_THREADS", default=0)
+
+# Réception des audios d'un canal Telegram (app telegram_ingest, service telegram-listener).
+# Le canal, le modèle et le délai se règlent dans l'admin. En production, TELEGRAM_API_URL
+# pointe vers le serveur Bot API auto-hébergé (fichiers jusqu'à 2 Go) ; l'API publique
+# limite les téléchargements à 20 Mo.
+TELEGRAM_BOT_TOKEN = env.str("TELEGRAM_BOT_TOKEN", default="")
+TELEGRAM_API_URL = env.str("TELEGRAM_API_URL", default="https://api.telegram.org")
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = env.bool("DJANGO_SECURE_COOKIES", default=True)

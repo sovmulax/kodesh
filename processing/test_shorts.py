@@ -119,6 +119,61 @@ class ShortRenderTests(TestCase):
         self.assertEqual((info.has_video, info.width, info.height), (True, 1080, 1920))
         self.assertAlmostEqual(info.duration_seconds, 4.0, delta=0.15)
 
+    def use_backgrounds(self, *, horizontal=True, vertical=True):
+        """Fonds du modèle : horizontal rouge (16:9), vertical bleu (9:16)."""
+        updates = {}
+        for wanted, kind, name, size, color in (
+                (horizontal, Asset.Kind.BACKGROUND, "fond.png", "1920x1080", "red"),
+                (vertical, Asset.Kind.BACKGROUND_VERTICAL, "fond-vertical.png", "1080x1920", "blue")):
+            if not wanted:
+                continue
+            ffmpeg("-f", "lavfi", "-i", f"color=c={color}:s={size}", "-frames:v", "1", str(self.tmp / name))
+            with (self.tmp / name).open("rb") as fh:
+                asset = Asset.objects.create(kind=kind, name=name, file=File(fh, name=name))
+            updates["background" if kind == Asset.Kind.BACKGROUND else "background_vertical"] = asset
+        ProductionTemplate.objects.filter(pk=self.template.pk).update(**updates)
+        self.template.refresh_from_db()
+
+    def corner_color(self, path):
+        """Couleur (R, G, B) d'un pixel près du coin en bas à gauche de la première image."""
+        out = self.tmp / "pixel.rgb"
+        ffmpeg("-i", str(path), "-vf", "crop=2:2:20:1880", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24",
+               str(out))
+        return tuple(out.read_bytes()[:3])
+
+    def test_an_audio_short_uses_the_vertical_background_of_the_template(self):
+        from .tasks import render_short
+
+        self.use_backgrounds()
+        ProductionTemplate.objects.filter(pk=self.template.pk).update(
+            visual_style=ProductionTemplate.VisualStyle.WAVEFORM)
+        self.add("culte.wav", 6, lambda p, s: make_wav(p, seconds=s, frequency=220))
+        listening.assemble_video(self.video)
+        plan = shorts.plan_for(self.short(1.0, 5.0), list(self.video.sources.all()), self.tmp)
+        self.assertTrue(plan.vertical_background)
+        self.assertEqual(Path(plan.background_path).name, self.template.background_vertical.file.name.split("/")[-1])
+
+        short = self.short(1.0, 5.0)
+        render_short(short.pk)
+        short.refresh_from_db()
+        self.assertEqual(short.status, Short.Status.RENDERED, short.error_message)
+        red, green, blue = self.corner_color(short.output.path)
+        self.assertGreater(blue, 150, "le bas de l'écran est le fond vertical bleu, pas le fond horizontal flouté")
+        self.assertLess(red, 80)
+
+    def test_without_a_vertical_background_the_horizontal_one_is_blurred_behind(self):
+        from .tasks import render_short
+
+        self.use_backgrounds(vertical=False)
+        self.add("culte.wav", 6, lambda p, s: make_wav(p, seconds=s))
+        listening.assemble_video(self.video)
+        short = self.short(1.0, 5.0)
+        render_short(short.pk)
+        short.refresh_from_db()
+        self.assertEqual(short.status, Short.Status.RENDERED, short.error_message)
+        red, green, blue = self.corner_color(short.output.path)
+        self.assertGreater(red, blue, "fond horizontal rouge, flouté et assombri")
+
     def test_a_short_outside_the_kept_files_fails_and_can_be_retried(self):
         from .tasks import render_short
 

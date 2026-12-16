@@ -76,6 +76,63 @@ services:
       - media:/app/media
       - whisper-cache:/home/app/.cache
 
+  # --- Réception des audios d'un canal Telegram (facultative) ---
+  # Démarrée seulement avec COMPOSE_PROFILES=telegram dans .env. Voir README.md,
+  # section « Réception depuis Telegram ».
+  #
+  # Serveur Bot API auto-hébergé : sans lui, un bot ne télécharge pas plus de 20 Mo.
+  # En mode --local, il écrit les fichiers reçus sur son disque (lisibles par leur seul
+  # propriétaire) : il tourne donc avec l'uid 1000, celui de l'utilisateur `app` des
+  # images Kodesh, pour que telegram-listener puisse les lire puis les supprimer.
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:${TELEGRAM_BOT_API_VERSION:-latest}
+    container_name: kodesh-telegram-bot-api
+    profiles: ["telegram"]
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        (id kodesh >/dev/null 2>&1 || adduser -D -H -u 1000 kodesh)
+        && mkdir -p /var/lib/telegram-bot-api /tmp/telegram-bot-api
+        && chown -R kodesh:kodesh /var/lib/telegram-bot-api /tmp/telegram-bot-api
+        && exec telegram-bot-api --local --http-port=8081
+        --dir=/var/lib/telegram-bot-api --temp-dir=/tmp/telegram-bot-api
+        --username=kodesh --groupname=kodesh
+    expose:
+      - "8081"
+    volumes:
+      - telegram-bot-api-data:/var/lib/telegram-bot-api
+    restart: unless-stopped
+    logging: *logging
+
+  # Écoute le canal et crée les dépôts (python manage.py telegram_listen).
+  telegram-listener:
+    <<: *app
+    build:
+      context: .
+      target: web
+    image: kodesh-web
+    container_name: kodesh-telegram-listener
+    profiles: ["telegram"]
+    command: python manage.py telegram_listen
+    environment:
+      TELEGRAM_API_URL: http://telegram-bot-api:8081
+    volumes:
+      - media:/app/media
+      # Même chemin que dans telegram-bot-api : getFile y renvoie le chemin du fichier.
+      - telegram-bot-api-data:/var/lib/telegram-bot-api
+    depends_on:
+      redis:
+        condition: service_healthy
+      # web applique les migrations au démarrage.
+      web:
+        condition: service_healthy
+      telegram-bot-api:
+        condition: service_started
+
   redis:
     image: redis:7-alpine
     container_name: kodesh-redis
@@ -165,3 +222,4 @@ volumes:
   whisper-cache:
   redis-data:
   pgbackup-data:
+  telegram-bot-api-data:
