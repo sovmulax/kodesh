@@ -383,6 +383,7 @@ form.move select { width: auto; max-width: 100%; }
 .frame { position: relative; border-radius: var(--k-radius-sm); background: #111 center / cover no-repeat; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .frame-wide { aspect-ratio: 16 / 9; width: 100%; }
 .frame-tall { aspect-ratio: 9 / 16; width: min(100%, 240px); margin: 0 auto; align-items: flex-end; }
+.frame-tall.frame-centered { align-items: center; }
 .frame-empty { background: repeating-linear-gradient(45deg, var(--k-neutral-soft) 0 12px, var(--k-bg) 12px 24px); }
 .frame-note { color: var(--k-muted); font-size: .85rem; }
 .frame-logo { position: absolute; width: 16%; max-height: 22%; object-fit: contain; }
@@ -392,6 +393,7 @@ form.move select { width: auto; max-width: 100%; }
 .logo-bottom_left { bottom: 5%; left: 4%; }
 .logo-bottom_right { bottom: 5%; right: 4%; }
 .frame-subtitle { margin: 0 8% 22%; padding: .3rem .5rem; background: rgba(0, 0, 0, .65); color: #fff; font-weight: 700; text-align: center; border-radius: 6px; font-size: .9rem; }
+.frame-centered .frame-subtitle { margin-bottom: 0; }
 .waveform { display: flex; align-items: center; gap: 3px; height: 30%; width: 60%; }
 .waveform span { flex: 1; height: 100%; background: rgba(255, 255, 255, .85); border-radius: 2px; transform-origin: center; animation: wave 1.2s ease-in-out infinite; }
 @keyframes wave { 0%, 100% { transform: scaleY(.15); } 50% { transform: scaleY(1); } }

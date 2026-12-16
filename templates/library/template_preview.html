@@ -68,7 +68,7 @@
 
   <section class="card">
     <h2>Short (9:16)</h2>
-    <div class="frame frame-tall{% if not background_vertical.url %} frame-empty{% endif %}"{% if background_vertical.media == "image" %} style="background-image: url('{{ background_vertical.url }}')"{% endif %}>
+    <div class="frame frame-tall{% if not background_vertical.url %} frame-empty{% endif %}{% if background_vertical.media == "image" or not background_vertical.url and background.media == "image" %} frame-centered{% endif %}"{% if background_vertical.media == "image" %} style="background-image: url('{{ background_vertical.url }}')"{% endif %}>
       {% with item=background_vertical %}{% partial backdrop %}{% endwith %}
       {% if logo.media == "image" %}<img class="frame-logo logo-{{ template.logo_position }}" src="{{ logo.url }}" alt="Logo">{% endif %}
       <p class="frame-subtitle">{{ subtitle|truncatechars:90 }}</p>

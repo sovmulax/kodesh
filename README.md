@@ -35,7 +35,7 @@ La conception complète, avec les décisions prises, est dans [BRAINSTORM.md](BR
 | Détection parole/musique, meilleure source automatique | Abandonné : l'équipe choisit les fichiers gardés |
 | Rushes vidéo (MP4, MOV, MKV…) : rendu 1080p avec intro, outro, logo en filigrane, bandeau de l'orateur, coupe du début et de la fin, son normalisé | Fait (bandeau : ffmpeg avec `drawtext`) |
 | Rendu des vidéos issues d'audios : piste maîtresse sur le fond du modèle (image fixe ou vidéo en boucle), forme d'onde animée si le modèle la demande, mêmes intro, outro, logo et bandeau | Fait (environ 13 fois plus rapide que la durée de la vidéo avec une image fixe, 6 fois avec la forme d'onde) |
-| Rendu des Shorts retenus : vertical 1080×1920, image entière sur fond flouté, logo, titre, sous-titres synchronisés | Fait (titre et sous-titres : ffmpeg avec `drawtext`) |
+| Rendu des Shorts retenus : vertical 1080×1920, image entière sur fond flouté, logo, titre, sous-titres synchronisés ; vidéo d'audios sur fond fixe : fond vertical du modèle en plein écran s'il y en a un, sans titre, sous-titres au centre | Fait (titre et sous-titres : ffmpeg avec `drawtext`) |
 | Interface en parcours : barre latérale, accueil en cartes, vidéo en 5 étapes, page de suivi du rendu, dépôt séparé pour les rushes | Fait |
 | Écran de montage : moniteur et frise (vignettes des rushes, forme d'onde), début, fin et passages retirés à la souris, appliqués au rendu | Fait |
 | Thèmes clair et sombre, couleur principale réglable (barre latérale), admin comprise | Fait |

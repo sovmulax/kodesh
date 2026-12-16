@@ -9,6 +9,9 @@
     │ sous-titres │   …sur la même image agrandie et floutée ; sous-titres synchronisés
     └─────────────┘
 
+Pour une vidéo d'audios sur fond fixe (image), il n'y a pas de titre incrusté : les
+sous-titres seuls sont au centre de l'écran.
+
 L'image est celle de la vidéo à ce moment-là : les rushes, ou pour une vidéo d'audios le fond
 du modèle avec sa forme d'onde. Une vidéo d'audios dont le modèle a un fond vertical (9:16) le
 prend en plein écran, comme dans l'aperçu du modèle, au lieu du fond horizontal flouté.
@@ -71,6 +74,11 @@ class ShortPlan:
     true_peak_db: float = -1.0
     workdir: Path | None = None
     notes: list = field(default_factory=list)
+
+    @property
+    def centered_subtitles(self):
+        """Vidéo d'audios sur fond fixe (image) : pas de titre, sous-titres au centre de l'écran."""
+        return self.kind == render.AUDIO and bool(self.background_path) and not self.background_is_video
 
 
 def pieces_for(sources, start, end):
@@ -266,13 +274,18 @@ def command(plan, output_path):
         current = "v1"
     texts = []
     if render.has_filter("drawtext"):
-        if plan.title:
+        # Audio sur fond fixe : pas de titre incrusté, les sous-titres seuls au centre de l'écran.
+        # Rushes et fonds vidéo : titre au-dessus de l'image, sous-titres en dessous.
+        centered = plan.centered_subtitles
+        if plan.title and not centered:
             lines = wrap(plan.title, TITLE_CHARS)[:3]
             top = frame_top - 70 - len(lines) * int(TITLE_SIZE * 1.25)
             texts += _text_filters(plan, lines, size=TITLE_SIZE, top=top, name="titre")
+        line_height = int(SUBTITLE_SIZE * 1.25)
         for n, cue in enumerate(plan.cues):
             lines = wrap(cue.text, SUBTITLE_CHARS)[:3]
-            texts += _text_filters(plan, lines, size=SUBTITLE_SIZE, top=frame_top + FRAME_HEIGHT + 90,
+            top = (HEIGHT - len(lines) * line_height) // 2 if centered else frame_top + FRAME_HEIGHT + 90
+            texts += _text_filters(plan, lines, size=SUBTITLE_SIZE, top=top,
                                    name=f"st{n}", enable=f"between(t,{cue.start:.2f},{cue.end:.2f})",
                                    color="0xfff4d6")
     if texts:

@@ -51,6 +51,43 @@ class SubtitleTests(SimpleTestCase):
                          ["Vaincre la", "négligence par la", "discipline"])
 
 
+class TextLayoutTests(SimpleTestCase):
+    """Où vont le titre et les sous-titres, selon la vidéo et son fond (drawtext supposé présent)."""
+
+    def command(self, kind, *, background=None, is_video=False):
+        workdir = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, workdir, ignore_errors=True)
+        plan = shorts.ShortPlan(
+            pieces=[shorts.Piece(path="/a.mp4" if kind == render.RUSH else "/a.wav", start=0.0, length=4.0,
+                                 has_video=kind == render.RUSH)],
+            length=4.0, kind=kind, title="Dieu est fidèle", workdir=workdir,
+            cues=[shorts.Cue(0.0, 4.0, "Il ne nous abandonne jamais")],
+            background_path=background, background_is_video=is_video)
+        with mock.patch.object(render, "has_filter", return_value=True):
+            args = shorts.command(plan, workdir / "out.mp4")
+        graph = args[args.index("-filter_complex") + 1]
+        return plan, graph, sorted(f.name for f in workdir.glob("*.txt"))
+
+    def subtitle_top(self, graph):
+        return int(graph.split("st0-0.txt")[1].split(":y=")[1].split(":")[0])
+
+    def test_an_audio_on_a_still_background_has_no_title_and_centered_subtitles(self):
+        plan, graph, files = self.command(render.AUDIO, background="/fond.png")
+        self.assertTrue(plan.centered_subtitles)
+        self.assertNotIn("titre-0.txt", files)
+        lines_height = int(shorts.SUBTITLE_SIZE * 1.25)
+        self.assertEqual(self.subtitle_top(graph), (shorts.HEIGHT - 2 * lines_height) // 2)
+
+    def test_rushes_and_video_backgrounds_keep_the_title_and_subtitles_below(self):
+        below = (shorts.HEIGHT - shorts.FRAME_HEIGHT) // 2 + shorts.FRAME_HEIGHT + 90
+        for kind, background, is_video in ((render.RUSH, None, False), (render.AUDIO, "/fond.mp4", True)):
+            with self.subTest(kind=kind, video_background=is_video):
+                plan, graph, files = self.command(kind, background=background, is_video=is_video)
+                self.assertFalse(plan.centered_subtitles)
+                self.assertIn("titre-0.txt", files)
+                self.assertEqual(self.subtitle_top(graph), below)
+
+
 @skipUnless(HAS_FFMPEG, "ffmpeg n'est pas installé")
 class ShortRenderTests(TestCase):
     def setUp(self):
